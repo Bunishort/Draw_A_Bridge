@@ -248,6 +248,22 @@ class SimulationApp:
         self.button_size = 40 #for bottom toolbar buttons
         self.toolbar_height = self.button_size + 20
 
+        # --- Score bar (toolbar, bottom right): number of free solid pixels (solid_not_uimp) ---
+        # Markers: "0" = value when the level was loaded, "Par" = reference value, "PB" = personal best
+        self.par = kwargs.get('par', None)
+        self.personal_best = kwargs.get('personal_best', None)
+        self.n_free_initial = int(np.count_nonzero(solver.solid_not_uimp))
+        self.n_free = self.n_free_initial  # current count, refreshed by update_free_count()
+        marker_values = [v for v in (self.n_free_initial, self.par, self.personal_best) if v is not None]
+        # Value at the right end of the bar (optional bar_max, otherwise 25% above the largest marker)
+        self.bar_max = kwargs.get('bar_max', None) or 1.25 * max(marker_values)
+        if self.bar_max <= 0:
+            self.bar_max = 1.0
+        self.bar_labels_below = True   # False : marker labels above the bar
+        self.bar_right_margin = 40     # px between the bar and the right edge of the window
+        self.count_every = 5           # in simulation mode, read the count from the GPU every N frames
+        self._count_tick = 0
+
         self.nbstep = kwargs.get('nbstep', 10) #number of simulation steps for each game frame
         self.f_attract_const = kwargs.get('f_attract_const', 1e-2) # magnitude of the attraction force when clicking during simulation
         self.fx_grav = kwargs.get('fx_grav', 0.0) # volumic force in the x direction
@@ -455,6 +471,67 @@ class SimulationApp:
         self.remove_damaged_gpu['scaley'] = 1 / self.solver.lm
 
 
+    def update_free_count(self):
+        """Refresh self.n_free, the number of free (not fixed) solid pixels.
+        Drawing mode: the solver arrays are up to date. Simulation mode: pixels are destroyed on the GPU,
+        so the mask texture is read back (small texture, but only every few frames)."""
+        if not self.mode_simu:
+            self.n_free = int(np.count_nonzero(self.solver.solid_not_uimp))
+            self._count_tick = 0
+            return
+        if self._count_tick % self.count_every == 0:
+            data = self.solver.tex_masks.read()
+            masks = np.frombuffer(data, dtype=np.uint8).reshape(self.H, self.W, 2)
+            self.n_free = int(np.count_nonzero(masks[:, :, 1]))
+        self._count_tick += 1
+
+    def draw_score_bar(self):
+        """Draw the score bar on the right of the toolbar.
+        Must be called between imgui.begin("Toolbar") and imgui.end()."""
+        draw_list = imgui.get_window_draw_list()
+        col = imgui.get_color_u32_rgba
+        col_white = col(1.0, 1.0, 1.0, 1.0)
+        col_black = col(0.0, 0.0, 0.0, 1.0)
+        col_blue = col(0.1, 0.45, 1.0, 1.0)
+        col_marker = col_white  # a black marker would be invisible on the black empty part of the bar
+
+        top = self.screen_size[1] - self.toolbar_height
+        bar_w = int(np.clip(0.32 * self.screen_size[0], 200, 480))
+        bar_h = 22
+        text_h = imgui.get_text_line_height()
+        x1 = self.screen_size[0] - self.bar_right_margin
+        x0 = x1 - bar_w
+        if self.bar_labels_below:
+            y0 = top + 8
+            label_y = y0 + bar_h + 5
+        else:
+            label_y = top + 5
+            y0 = label_y + text_h + 4
+        y1 = y0 + bar_h
+
+        # Bar: black background, blue filling, white outline
+        draw_list.add_rect_filled(x0, y0, x1, y1, col_black, bar_h / 2)
+        frac = bar_fraction(self.n_free, self.bar_max)
+        if frac > 0:
+            draw_list.add_rect_filled(x0 + 2, y0 + 2, x0 + 2 + (bar_w - 4) * frac, y1 - 2, col_blue, (bar_h - 4) / 2)
+        draw_list.add_rect(x0, y0, x1, y1, col_white, bar_h / 2, thickness=2.0)
+
+        # Vertical markers with their label
+        for value, label in ((self.n_free_initial, "0"), (self.par, "Par"), (self.personal_best, "PB")):
+            f = bar_fraction(value, self.bar_max)
+            if f is None:
+                continue
+            mx = x0 + 2 + (bar_w - 4) * f
+            draw_list.add_line(mx, y0 - 3, mx, y1 + 3, col_marker, 3.0)
+            tw = imgui.calc_text_size(label)[0]
+            tx = min(max(mx - tw / 2, x0), x1 - tw)
+            draw_list.add_text(tx, label_y, col_white, label)
+
+        # Exact count, on the left of the bar
+        txt = str(self.n_free)
+        tw = imgui.calc_text_size(txt)[0]
+        draw_list.add_text(x0 - 12 - tw, y0 + (bar_h - text_h) / 2, col_white, txt)
+
     # Boiler plate button drawing function for IMGUI
     def draw_image_button(self, button_id, state):
         imgui.push_id(str(button_id)) # remove if different texture for each button
@@ -577,6 +654,8 @@ class SimulationApp:
                 self.remove_damaged()
                 self.ctx.memory_barrier(moderngl.SHADER_IMAGE_ACCESS_BARRIER_BIT)
 
+            self.update_free_count()
+
             # --- IMGUI toolbar drawing---
             imgui.new_frame()
             # Toolbar at screen bottom
@@ -638,6 +717,9 @@ class SimulationApp:
             # if self.draw_image_button("state_setting", self.state_settings):
             #     self.state_settings = not self.state_settings
             #     self.solver.reset()
+
+            # Score bar (free solid count)
+            self.draw_score_bar()
 
             imgui.end()
 
@@ -838,3 +920,10 @@ def load_level(level_name):
     params['background_path'] = get_resource_path(join('levels', bg_name)) if bg_name else None
 
     return params, solid, ux_imp, uy_imp
+
+def bar_fraction(value, bar_max):
+    """Position of value on the score bar, between 0 and 1 (None if value is missing)."""
+    if value is None or bar_max <= 0:
+        return None
+    return min(max(value / bar_max, 0.0), 1.0)
+

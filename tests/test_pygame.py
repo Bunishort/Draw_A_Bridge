@@ -18,7 +18,7 @@ import moderngl
 # Ants go back to entry if exit is closed following their initial path ??? Meh, it would need a lot of memory.
 # Spider cross first to exit, leaving a big scent trail
 # Drawing mechanics : keep freehand but add two points + chain path, with adjustable tension and up or down. Spider movements.
-default_level = "level4.yaml"
+default_level = "level1.yaml"
 
 #Import libGL
 if sys.platform.startswith('linux'):
@@ -98,7 +98,10 @@ def main():
                                           fx_grav=fx, fy_grav=fy, f_attract_const=f_attract_const,
                                           tau_damage=tau_damage, tau_damage_filter=tau_damage_filter,
                                           damage_stress=damage_stress, damage_stress_max=damage_stress_max,
-                                          background_image=params.get("background_path"))
+                                          background_image=params.get("background_path"),
+                                          par=params.get("par"), personal_best=params.get("personal_best"),
+                                          bar_max=params.get("bar_max")
+                                          )
     game.run()
 
     pygame.quit()
