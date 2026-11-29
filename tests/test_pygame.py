@@ -11,7 +11,14 @@ import numpy as np
 from context import sample
 import moderngl
 
-default_level = "level1.yaml"
+##TODO list
+# Solid not uimp count. Referend count for each level and personal best updated in yaml file
+# Levels win/lose mechanics : lose if initial bricks are broken, win if it can withstand gravity for 10 sec
+# Next : Ants. Entry/Exit. Gates at entry and exit. Ants displacements from potential from previous ants.
+# Ants go back to entry if exit is closed following their initial path ??? Meh, it would need a lot of memory.
+# Spider cross first to exit, leaving a big scent trail
+# Drawing mechanics : keep freehand but add two points + chain path, with adjustable tension and up or down. Spider movements.
+default_level = "level4.yaml"
 
 #Import libGL
 if sys.platform.startswith('linux'):

@@ -11,7 +11,43 @@ These assets are NOT covered by the MIT License applying to the source code.
 - **Original work:** Siduhe_Bridge-4.jpg
 - **Source:** https://commons.wikimedia.org/wiki/File:Siduhe_Bridge-4.jpg
 - **Original license:** [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
-- **Modifications:** Blur "paintbrush" style.
+- **Modifications:** Crop and resize.
 - **License of this derivative:** CC BY-SA 3.0
 
-The original work and its derivative are distributed under the terms of the Creative Commons Attribution-ShareAlike 3.0 license.
+### The_Baling_River_Bridge.png
+- **Original author:** Glabb, via Wikimedia Commons
+- **Original work:** The_Baling_River_Bridge.jpg
+- **Source:** https://commons.wikimedia.org/wiki/File:The_Baling_River_Bridge.jpg
+- **Original license:** [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- **Modifications:** Crop and resize.
+- **License of this derivative:** CC BY-SA 3.0
+
+
+## Images licensed under CC BY 4.0
+
+### DugeOverlookView.png
+- **Original author:** HighestBridges, via Wikimedia Commons
+- **Original work:** DugeOverlookView.jpg
+- **Source:** https://commons.wikimedia.org/wiki/File:DugeOverlookView.jpg#/media/File:DugeOverlookView.jpg
+- **Original license:** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.en)
+- **Modifications:** Crop and resize.
+- **License of this derivative:** CC BY 4.0
+
+## Images licensed under CC BY-SA 4.0
+
+### YelangheRailwayByHighestBridges.png
+- **Original author:** HighestBridges, via Wikimedia Commons
+- **Original work:** 3840px-YelangheRailwayByHighestBridges.jpg
+- **Source:** https://commons.wikimedia.org/wiki/File:YelangheRailwayByHighestBridges.jpg
+- **Original license:** [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.en)
+- **Modifications:** Crop and resize.
+- **License of this derivative:** CC BY-SA 4.0
+
+## Public Domain Images
+
+### canaletto_westminster.png
+- **Original author:** Giovanni Antonio Canal
+- **Original work:** Westminster Bridge, with the Lord Mayor's Procession on the Thames
+- **Source:** https://commons.wikimedia.org/wiki/File:Canaletto_-_Westminster_Bridge,_with_the_Lord_Mayor%27s_Procession_on_the_Thames_-_Google_Art_Project.jpg
+- **Modifications:** Crop and resize.
+- **License of this derivative:** Public Domain
