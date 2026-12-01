@@ -345,13 +345,17 @@ class SimulationApp:
 
             # Drawing dashed line
             dash = 3
-            color = (255, 255, 255)
-            for x in range(0, cw, dash * 2):
-                pygame.draw.line(surf_draw, color, (x, 0), (min(x + dash - 1, cw - 1), 0))
-                pygame.draw.line(surf_draw, color, (x, ch - 1), (min(x + dash - 1, cw - 1), ch - 1))
-            for y in range(0, ch, dash * 2):
-                pygame.draw.line(surf_draw, color, (0, y), (0, min(y + dash - 1, ch - 1)))
-                pygame.draw.line(surf_draw, color, (cw - 1, y), (cw - 1, min(y + dash - 1, ch - 1)))
+            colors = [(255, 255, 255), (0, 0, 0)]
+            for i, x in enumerate(range(0, cw, dash)):
+                color = colors[i % 2]
+                x_end = min(x + dash - 1, cw - 1)
+                pygame.draw.line(surf_draw, color, (x, 0), (x_end, 0))
+                pygame.draw.line(surf_draw, color, (x, ch - 1), (x_end, ch - 1))
+            for i, y in enumerate(range(0, ch, dash)):
+                color = colors[i % 2]
+                y_end = min(y + dash - 1, ch - 1)
+                pygame.draw.line(surf_draw, color, (0, y), (0, y_end))
+                pygame.draw.line(surf_draw, color, (cw - 1, y), (cw - 1, y_end))
 
             # Click "Hotspot"
             # self.cursor_draw = pygame.cursors.Cursor((cw // 2, ch // 2), surf_draw) # hotspot in square center
