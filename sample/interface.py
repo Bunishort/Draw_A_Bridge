@@ -254,9 +254,8 @@ class SimulationApp:
         self.personal_best = kwargs.get('personal_best', None)
         self.n_free_initial = int(np.count_nonzero(solver.solid_not_uimp))
         self.n_free = self.n_free_initial  # current count, refreshed by update_free_count()
-        marker_values = [v for v in (self.n_free_initial, self.par, self.personal_best) if v is not None]
-        # Value at the right end of the bar (optional bar_max, otherwise 25% above the largest marker)
-        self.bar_max = kwargs.get('bar_max', None) or 1.25 * max(marker_values)
+        # Value at the right end of the bar (optional bar_max, otherwise self.par)
+        self.bar_max = kwargs.get('bar_max', None) or self.par
         if self.bar_max <= 0:
             self.bar_max = 1.0
         self.bar_labels_below = True   # False : marker labels above the bar
@@ -509,17 +508,17 @@ class SimulationApp:
             y0 = label_y + text_h + 4
         y1 = y0 + bar_h
 
-        # Bar: black background, blue filling, white outline
-        draw_list.add_rect_filled(x0, y0, x1, y1, col_black, bar_h / 2)
-        frac = bar_fraction(self.n_free, self.bar_max)
+        # Bar: blue background, black filling, white outline
+        draw_list.add_rect_filled(x0, y0, x1, y1, col_blue, bar_h / 2)
+        frac = bar_fraction(self.n_free-self.n_free_initial, self.bar_max)
         if frac > 0:
-            draw_list.add_rect_filled(x0 + 2, y0 + 2, x0 + 2 + (bar_w - 4) * frac, y1 - 2, col_blue, (bar_h - 4) / 2)
+            draw_list.add_rect_filled(x0 + 2, y0 + 2, x0 + 2 + (bar_w - 4) * frac, y1 - 2, col_black, (bar_h - 4) / 2)
         draw_list.add_rect(x0, y0, x1, y1, col_white, bar_h / 2, thickness=2.0)
 
-        # Vertical markers with their label
-        for value, label in ((self.n_free_initial, "0"), (self.par, "Par"), (self.personal_best, "PB")):
+        # Vertical markers with their label, for now keep only PB
+        for value, label in ((self.personal_best, "PB"),):
             f = bar_fraction(value, self.bar_max)
-            if f is None:
+            if f is None or f == 0 or f == 1:
                 continue
             mx = x0 + 2 + (bar_w - 4) * f
             draw_list.add_line(mx, y0 - 3, mx, y1 + 3, col_marker, 3.0)
@@ -528,9 +527,12 @@ class SimulationApp:
             draw_list.add_text(tx, label_y, col_white, label)
 
         # Exact count, on the left of the bar
-        txt = str(self.n_free)
+        imgui.set_window_font_scale(2.0)
+        txt = str(self.n_free - self.n_free_initial)
         tw = imgui.calc_text_size(txt)[0]
+        text_h = imgui.get_text_line_height()
         draw_list.add_text(x0 - 12 - tw, y0 + (bar_h - text_h) / 2, col_white, txt)
+        imgui.set_window_font_scale(1.0)
 
     # Boiler plate button drawing function for IMGUI
     def draw_image_button(self, button_id, state):
