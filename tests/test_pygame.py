@@ -12,13 +12,14 @@ from context import sample
 import moderngl
 
 ##TODO list
+# Transient force : separate x and y directions, button to activate (or activate along gravity ??). Apply only on green solid ?
 # Solid not uimp count. Referend count for each level and personal best updated in yaml file
 # Levels win/lose mechanics : lose if initial bricks are broken, win if it can withstand gravity for 10 sec
 # Next : Ants. Entry/Exit. Gates at entry and exit. Ants displacements from potential from previous ants.
 # Ants go back to entry if exit is closed following their initial path ??? Meh, it would need a lot of memory.
 # Spider cross first to exit, leaving a big scent trail
 # Drawing mechanics : keep freehand but add two points + chain path, with adjustable tension and up or down. Spider movements.
-default_level = "level5.yaml"
+default_level = "level1.yaml"
 
 #Import libGL
 if sys.platform.startswith('linux'):
@@ -54,6 +55,8 @@ def main():
     fy = sim["fy"]
     f_attract_const = sim["f_attract_const"]
     max_stress_plot = sim["max_stress_plot"]
+    f_transient_mag = sim["f_transient_mag"]
+    f_transient_freq = sim["f_transient_freq"]
 
     ###### Damage model parameters ####
     dmg = params["damage"]
@@ -96,6 +99,7 @@ def main():
     game = sample.interface.SimulationApp(solver, ctx, screen_size=screen_size, nbstep=nbstep,
                                           max_stress_plot=max_stress_plot,
                                           fx_grav=fx, fy_grav=fy, f_attract_const=f_attract_const,
+                                          f_transient_mag=f_transient_mag, f_transient_freq=f_transient_freq,
                                           tau_damage=tau_damage, tau_damage_filter=tau_damage_filter,
                                           damage_stress=damage_stress, damage_stress_max=damage_stress_max,
                                           background_image=params.get("background_path"),

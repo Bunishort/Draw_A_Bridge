@@ -275,6 +275,10 @@ class SimulationApp:
             self.damage_stress_max = 2 * self.damage_stress
 
         self.max_stress_plot = kwargs.get('max_stress_plot', 1.0) # stress normalization factor
+        self.f_transient_mag = kwargs.get('f_transient_mag', 0.0) #transient force amplitude, temporary
+        if kwargs.get('f_transient_freq', 1.0) > 0.0:
+            self.f_transient_omega = 2*np.pi / kwargs.get('f_transient_freq', 1.0) #transient force pulsation, temporary
+        self.t = 0.0
 
         #Defining constants and grid for openGL display
         self.point_size = self.screen_size[0] / self.W + 0.5
@@ -408,9 +412,11 @@ class SimulationApp:
         file_path = get_resource_path(join('sample','update_f_imp.glsl'))
         with open(file_path, 'r') as file:
             source_code_f_imp = file.read()
-        data_att = np.stack([np.zeros(self.solver.solid.shape), np.zeros(self.solver.solid.shape)], axis=-1).astype(
-            'f4')
-        self.tex_att = self.ctx.texture(self.solver.solid.shape[::-1], 2, data=data_att.tobytes(), dtype='f4')
+        data_att = np.stack([np.zeros(self.solver.solid.shape), np.zeros(self.solver.solid.shape),
+                             np.zeros(self.solver.solid.shape),
+                              np.zeros(self.solver.solid.shape)], axis=-1).astype('f4')
+        self.tex_att = self.ctx.texture(self.solver.solid.shape[::-1], 4, data=data_att.tobytes(), dtype='f4')
+
 
         self.update_f_imp = self.ctx.compute_shader(source_code_f_imp)
 
@@ -421,6 +427,9 @@ class SimulationApp:
         self.update_f_imp['lm'].value = self.solver.lm
         self.update_f_imp['width'] = self.solver.solid.shape[1]
         self.update_f_imp['height'] = self.solver.solid.shape[0]
+        self.update_f_imp['transient_force_active'].value = 1.0
+        self.update_f_imp['f_transient_mag'].value = self.f_transient_mag
+        self.update_f_imp['omega_t'].value = 0
 
         self.tex_att.bind_to_image(6, read=True, write=True)
 
@@ -564,7 +573,9 @@ class SimulationApp:
             self.state_rubber = False
             self.draw_fixed = False
         else:
+            self.update_f_imp['f_transient_mag'] = 0.0
             self.set_attractor_state(active=0.0)
+            self.update_f_imp['f_transient_mag'] = self.f_transient_mag
             self.solver.get_results()
             self.get_damage()
 
@@ -653,6 +664,7 @@ class SimulationApp:
 
             # Explicit steps in simulation mode
             if self.mode_simu:
+                self.t += 1 / 60
                 for _ in range(self.nbstep):
                     self.solver.explicit_step()
                 self.update_damage()
@@ -784,6 +796,7 @@ class SimulationApp:
         self.update_f_imp['u_mouse_col'].value = target_x
         self.update_f_imp['u_mouse_row'].value = target_y
         self.update_f_imp['u_f_attract'].value = force
+        self.update_f_imp['omega_t'] = self.f_transient_omega * self.t #transient force amplitude, temporary
 
         group_x = int(np.ceil(self.W / 16.0))
         group_y = int(np.ceil(self.H / 16.0))
@@ -807,9 +820,12 @@ class SimulationApp:
     def reset_level(self):
         """Reload the level as it was loaded from the level file:
         solid, fixed points, displacements, speeds, stresses and damage are all restored."""
-        if self.mode_simu:
-            # Cancel the attractor force (and clear its buffer) before the buffers are rewritten
-            self.set_attractor_state(active=0.0)
+        self.t = 0.0
+        # Cancel the attractor/transient forces (and clear its buffer) before the buffers are rewritten
+        self.update_f_imp['f_transient_mag'] = 0.0
+        self.set_attractor_state(active=0.0)
+        self.update_f_imp['f_transient_mag'] = self.f_transient_mag
+
         self.solver.ctx.finish()
         self.solver.reset(to_initial=True)
         self.reset_damage()

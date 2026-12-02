@@ -6,6 +6,7 @@ layout(rgba32f, binding = 0) uniform image2D img_pos_vel;
 layout(rgba32f, binding = 2) uniform image2D img_stress;
 layout(rg32f, binding = 4) uniform image2D img_ext;
 layout(rg8, binding = 5) uniform image2D img_masks;
+layout(rgba32f, binding = 6) uniform image2D img_att;
 
 uniform int width; uniform int height; uniform float scalex; uniform float scaley;
 
@@ -28,6 +29,7 @@ void main() {
 
         vec2 masks = imageLoad(img_masks, p).xy;
         vec2 ext = imageLoad(img_ext, p).xy;
+        vec4 f_att = imageLoad(img_att, p);
 
         // Remove solid if damaged or out of screen
         if ((damage.y > 1 || final_pos.x < 1 || final_pos.y <1
@@ -49,6 +51,11 @@ void main() {
             ext.x = 0.0;
             ext.y = 0.0;
 
+            f_att.x = 0.0;
+            f_att.y = 0.0;
+            f_att.z = 0.0;
+            f_att.w = 0.0;
+
             // Reset damage
             damage.x = 0.0;
             damage.y = 0.0;
@@ -64,6 +71,7 @@ void main() {
         imageStore(img_ext, p, vec4(ext, 0.0, 0.0));
         imageStore(img_damage, p, vec4(damage, 0.0, 0.0));
         imageStore(img_stress, p, stress);
+        imageStore(img_att, p, f_att);
 
     }
 }
