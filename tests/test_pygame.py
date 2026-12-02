@@ -18,7 +18,7 @@ import moderngl
 # Ants go back to entry if exit is closed following their initial path ??? Meh, it would need a lot of memory.
 # Spider cross first to exit, leaving a big scent trail
 # Drawing mechanics : keep freehand but add two points + chain path, with adjustable tension and up or down. Spider movements.
-default_level = "level1.yaml"
+default_level = "level5.yaml"
 
 #Import libGL
 if sys.platform.startswith('linux'):

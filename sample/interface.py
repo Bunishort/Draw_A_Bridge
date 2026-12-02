@@ -521,7 +521,7 @@ class SimulationApp:
 
         # Vertical markers with their label, for now keep only PB
         for value, label in ((self.personal_best, "PB"),):
-            f = bar_fraction(value, self.bar_max)
+            f = bar_fraction(self.bar_max - value, self.bar_max)
             if f is None or f == 0 or f == 1:
                 continue
             mx = x0 + 2 + (bar_w - 4) * f
@@ -532,7 +532,7 @@ class SimulationApp:
 
         # Exact count, on the left of the bar
         imgui.set_window_font_scale(2.0)
-        txt = str(self.n_free - self.n_free_initial)
+        txt = str(self.bar_max - (self.n_free - self.n_free_initial))
         tw = imgui.calc_text_size(txt)[0]
         text_h = imgui.get_text_line_height()
         draw_list.add_text(x0 - 12 - tw, y0 + (bar_h - text_h) / 2, col_white, txt)
