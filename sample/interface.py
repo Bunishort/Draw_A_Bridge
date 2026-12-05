@@ -662,8 +662,10 @@ class SimulationApp:
         """Move the character with the arrow keys, one cell at a time, only onto solid cells."""
         if self.char_i is None:
             return
-        # Drawing mode: the cell under the character may have been erased
-        if not self.mode_simu and not self.solver.solid[self.char_i, self.char_j]:
+        # Current solid cells (in simulation mode: read back from the GPU, once per frame)
+        solid = self.current_solid_mask()
+        # The cell under the character was erased (drawing mode) or destroyed (simulation mode): respawn
+        if not solid[self.char_i, self.char_j]:
             self.respawn_character()
             return
         if self.char_cooldown > 0:
@@ -674,7 +676,6 @@ class SimulationApp:
         dj = int(keys[pygame.K_RIGHT]) - int(keys[pygame.K_LEFT])
         if di == 0 and dj == 0:
             return
-        solid = self.current_solid_mask()
         # Diagonal first when two arrows are pressed, then each direction alone (slide along walls)
         for ddi, ddj in ((di, dj), (di, 0), (0, dj)):
             if ddi == 0 and ddj == 0:
