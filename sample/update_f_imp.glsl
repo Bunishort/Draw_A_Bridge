@@ -69,8 +69,8 @@ void main() {
         if (transient_force_active > 0.5) {
             f_ext.x -= f_transient.x;
             f_ext.y -= f_transient.y;
-            f_transient.x = f_transient_mag * sin(omega_t);
-            f_transient.y = 0;
+            f_transient.x = 0;
+            f_transient.y = max(0.0,f_transient_mag * sin(omega_t));
             f_ext.x += f_transient.x;
             f_ext.y += f_transient.y;
         }

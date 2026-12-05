@@ -277,7 +277,7 @@ class SimulationApp:
         self.max_stress_plot = kwargs.get('max_stress_plot', 1.0) # stress normalization factor
         self.f_transient_mag = kwargs.get('f_transient_mag', 0.0) #transient force amplitude, temporary
         if kwargs.get('f_transient_freq', 1.0) > 0.0:
-            self.f_transient_omega = 2*np.pi / kwargs.get('f_transient_freq', 1.0) #transient force pulsation, temporary
+            self.f_transient_omega = 2*np.pi * kwargs.get('f_transient_freq', 1.0) #transient force pulsation, temporary
         self.t = 0.0
 
         #Defining constants and grid for openGL display
