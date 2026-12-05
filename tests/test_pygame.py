@@ -19,7 +19,8 @@ import moderngl
 # Ants go back to entry if exit is closed following their initial path ??? Meh, it would need a lot of memory.
 # Spider cross first to exit, leaving a big scent trail
 # Drawing mechanics : keep freehand but add two points + chain path, with adjustable tension and up or down. Spider movements.
-default_level = "level1.yaml"
+default_level = "level2.yaml"
+default_param_file = "level1.yaml"
 
 #Import libGL
 if sys.platform.startswith('linux'):
@@ -32,15 +33,26 @@ if sys.platform.startswith('linux'):
         except OSError:
             pass
 
+def with_defaults(params, defaults, path=""):
+    """Fill in the missing (or empty) parameters of a dict with default values, recursively."""
+    for key, default in defaults.items():
+        if isinstance(default, dict):
+            params[key] = with_defaults(params.get(key) or {}, default, path + key + ".")
+        elif params.get(key) is None:
+            params[key] = default
+            print("Parameter '{}{}' not found in the level file, default value used: {}".format(path, key, default))
+    return params
 
 # ---PYGAME interface---
 def main():
     level_name = sys.argv[1] if len(sys.argv) > 1 else default_level
+    default_paramf = sys.argv[2] if len(sys.argv) > 2 else default_param_file
 
     pygame.init()
 
     params, solid, ux_imp, uy_imp = sample.interface.load_level(level_name)
-
+    default_params, default_solid, default_ux_imp, default_uy_imp = sample.interface.load_level(default_paramf)
+    params = with_defaults(params, default_params)
     ###### Grid size: deduced from the level image ######
     nx, ny = solid.shape
 
