@@ -231,6 +231,58 @@ void main() {
 """
 
 
+# --- Character shaders: one textured quad, anchored (bottom center) on a cell of the simulation grid ---
+# In simulation mode the quad follows the displacement of the cell, read from the simulation texture.
+CHAR_VTX_SHADER = """
+#version 330
+uniform sampler2D u_tex_pos_vel;
+uniform vec2 u_cell_pos;     // NDC position of the cell in the undeformed frame
+uniform vec2 u_cell_uv;      // texture coordinates of the cell (same mapping as VTX_SHADER)
+uniform vec2 u_disp_scale;
+uniform vec2 u_size;         // sprite width and height, in NDC units
+uniform int u_mode;
+uniform float u_amp;
+out vec2 v_uv;
+
+void main() {
+    // Triangle strip of 4 vertices generated from gl_VertexID: (0,0) (1,0) (0,1) (1,1)
+    vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
+
+    vec2 pos = u_cell_pos;
+    if (u_mode == 1) {
+        vec4 pv = texture(u_tex_pos_vel, u_cell_uv);
+        pos += vec2(pv.g * u_disp_scale.x, -pv.r * u_disp_scale.y) * u_amp;  // same as VTX_SHADER
+    }
+    gl_Position = vec4(pos + vec2((c.x - 0.5) * u_size.x, c.y * u_size.y), 0.0, 1.0);
+    v_uv = c;
+}
+"""
+
+CHAR_FRAG_SHADER = """
+#version 330
+uniform sampler2D u_tex_char;
+in vec2 v_uv;
+out vec4 f_color;
+
+void main() {
+    f_color = texture(u_tex_char, v_uv);
+}
+"""
+
+
+def make_default_character_surface():
+    """Simple sprite used when no character image is given (or when it cannot be loaded)."""
+    surf = pygame.Surface((24, 40), pygame.SRCALPHA)
+    outline, body, skin = (20, 20, 20), (255, 160, 0), (255, 220, 170)
+    pygame.draw.circle(surf, outline, (12, 8), 8)
+    pygame.draw.circle(surf, skin, (12, 8), 6)
+    pygame.draw.rect(surf, outline, (6, 15, 12, 14), border_radius=3)
+    pygame.draw.rect(surf, body, (8, 17, 8, 10), border_radius=2)
+    pygame.draw.rect(surf, outline, (7, 29, 4, 10))
+    pygame.draw.rect(surf, outline, (13, 29, 4, 10))
+    return surf
+
+
 class SimulationApp:
     """
     TODO now need to add cursor size button, param menu.
@@ -315,6 +367,41 @@ class SimulationApp:
             except Exception as e:
                 print(f"Background image could not be loaded, using plain background. ({e})")
                 self.tex_bg = None
+
+        # --- Character: single sprite (no animation), moved with the arrow keys on solid cells only ---
+        # Its position (char_i, char_j) is a cell (row, column) of the undeformed grid. In simulation mode
+        # it is drawn at the displaced position of that cell.
+        self.char_height = kwargs.get('character_height', None) or 6.0  # sprite height, in simulation cells
+        self.char_move_period = 3   # frames between two moves while an arrow key stays pressed
+        self.char_cooldown = 0
+        self.char_start = self.find_character_start()
+        self.char_i, self.char_j = self.char_start if self.char_start is not None else (None, None)
+
+        surf_char = None
+        char_path = kwargs.get('character_image', None)
+        if char_path:
+            try:
+                surf_char = pygame.image.load(str(char_path))
+            except Exception as e:
+                print(f"Character image could not be loaded, using the default sprite. ({e})")
+        if surf_char is None:
+            surf_char = make_default_character_surface()
+        # flipped=True : OpenGL texture origin is the bottom-left corner
+        data_char = pygame.image.tostring(surf_char, "RGBA", True)
+        self.tex_char = self.ctx.texture(surf_char.get_size(), 4, data_char)
+        self.tex_char.repeat_x = False
+        self.tex_char.repeat_y = False
+        self.tex_char.build_mipmaps()
+        self.tex_char.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+        self.prog_char = self.ctx.program(vertex_shader=CHAR_VTX_SHADER, fragment_shader=CHAR_FRAG_SHADER)
+        self.prog_char['u_tex_pos_vel'].value = 0   # same texture unit as the simulation points
+        self.prog_char['u_tex_char'].value = 4      # texture unit 4 (0 to 2 simulation, 3 background)
+        self.vao_char = self.ctx.vertex_array(self.prog_char, [])
+        # Sprite size in NDC units of the simulation viewport (screen width x height above the toolbar)
+        sim_h_px = self.screen_size[1] - self.toolbar_height
+        sprite_h_px = self.char_height * sim_h_px / self.H
+        sprite_w_px = sprite_h_px * surf_char.get_width() / surf_char.get_height()
+        self.char_size_ndc = (sprite_w_px / (self.screen_size[0] / 2.0), sprite_h_px / (sim_h_px / 2.0))
 
         # Pre computing displacement scale
         self.scale_x = 2.0 / (self.W * self.solver.lm)
@@ -547,6 +634,76 @@ class SimulationApp:
         draw_list.add_text(x0 - 12 - tw, y0 + (bar_h - text_h) / 2, col_white, txt)
         imgui.set_window_font_scale(1.0)
 
+    # ==========================================
+    # ---   Character ---
+    # ==========================================
+    def find_character_start(self):
+        """Starting cell: the topmost fixed (uimp) solid cell, the leftmost one among those on the top row.
+        np.argwhere lists cells in row-major order, so the first one is the right one.
+        Without fixed cells, the first solid cell is used. None if there is no solid at all."""
+        cells = np.argwhere(self.solver.is_uimp)
+        if len(cells) == 0:
+            cells = np.argwhere(self.solver.solid)
+        return (int(cells[0][0]), int(cells[0][1])) if len(cells) > 0 else None
+
+    def respawn_character(self):
+        self.char_i, self.char_j = self.char_start if self.char_start is not None else (None, None)
+        self.char_cooldown = 0
+
+    def current_solid_mask(self):
+        """Boolean matrix of the solid cells. In simulation mode cells are destroyed on the GPU,
+        so the mask texture is read back (small texture)."""
+        if not self.mode_simu:
+            return self.solver.solid
+        data = self.solver.tex_masks.read()
+        return np.frombuffer(data, dtype=np.uint8).reshape(self.H, self.W, 2)[:, :, 0] > 0
+
+    def update_character(self):
+        """Move the character with the arrow keys, one cell at a time, only onto solid cells."""
+        if self.char_i is None:
+            return
+        # Drawing mode: the cell under the character may have been erased
+        if not self.mode_simu and not self.solver.solid[self.char_i, self.char_j]:
+            self.respawn_character()
+            return
+        if self.char_cooldown > 0:
+            self.char_cooldown -= 1
+            return
+        keys = pygame.key.get_pressed()
+        di = int(keys[pygame.K_DOWN]) - int(keys[pygame.K_UP])      # rows increase downwards on screen
+        dj = int(keys[pygame.K_RIGHT]) - int(keys[pygame.K_LEFT])
+        if di == 0 and dj == 0:
+            return
+        solid = self.current_solid_mask()
+        # Diagonal first when two arrows are pressed, then each direction alone (slide along walls)
+        for ddi, ddj in ((di, dj), (di, 0), (0, dj)):
+            if ddi == 0 and ddj == 0:
+                continue
+            ni, nj = self.char_i + ddi, self.char_j + ddj
+            if 0 <= ni < self.H and 0 <= nj < self.W and solid[ni, nj]:
+                self.char_i, self.char_j = ni, nj
+                self.char_cooldown = self.char_move_period
+                break
+
+    def draw_character(self):
+        """Draw the character sprite. Must be called with the simulation viewport already set."""
+        if self.char_i is None:
+            return
+        # Same mapping as the grid points: x from -1 to 1 along columns, y from 1 to -1 along rows
+        x = -1.0 + 2.0 * self.char_j / max(self.W - 1, 1)
+        y = 1.0 - 2.0 * self.char_i / max(self.H - 1, 1)
+        self.solver.tex_pos_vel.use(location=0)
+        self.tex_char.use(location=4)
+        self.prog_char['u_cell_pos'].value = (x, y)
+        self.prog_char['u_cell_uv'].value = ((x + 1.0) * 0.5, (1.0 - y) * 0.5)
+        self.prog_char['u_disp_scale'].value = (self.scale_x, self.scale_y)
+        self.prog_char['u_size'].value = self.char_size_ndc
+        self.prog_char['u_mode'].value = 1 if self.mode_simu else 0
+        self.prog_char['u_amp'].value = 1.0
+        self.ctx.enable(moderngl.BLEND)
+        self.vao_char.render(moderngl.TRIANGLE_STRIP, vertices=4)
+        self.ctx.disable(moderngl.BLEND)
+
     # Boiler plate button drawing function for IMGUI
     def draw_image_button(self, button_id, state):
         imgui.push_id(str(button_id)) # remove if different texture for each button
@@ -672,6 +829,7 @@ class SimulationApp:
                 self.remove_damaged()
                 self.ctx.memory_barrier(moderngl.SHADER_IMAGE_ACCESS_BARRIER_BIT)
 
+            self.update_character()
             self.update_free_count()
 
             # --- IMGUI toolbar drawing---
@@ -771,6 +929,7 @@ class SimulationApp:
             #viewport modifications to plot simulation above the toolbar only
             self.ctx.viewport = (0, self.toolbar_height, self.screen_size[0], self.screen_size[1] - self.toolbar_height)
             self.vao.render(moderngl.POINTS, vertices=self.W * self.H)
+            self.draw_character()
 
             self.ctx.viewport = (0, 0, self.screen_size[0], self.screen_size[1])
 
@@ -829,6 +988,7 @@ class SimulationApp:
         self.solver.ctx.finish()
         self.solver.reset(to_initial=True)
         self.reset_damage()
+        self.respawn_character()
         if self.mode_simu and self.state_gravity:
             # reset() rewrote the external forces without gravity: apply it again
             group_x = int(np.ceil(self.W / 16.0))
@@ -858,7 +1018,7 @@ def check_numbers(node, path=""):
     """
     if isinstance(node, dict):
         for key, value in node.items():
-            if key not in ("image", "background"):  # these two are file paths
+            if key not in ("image", "background", "character_image"):  # these are file paths
                 check_numbers(value, path + "/" + str(key))
     elif isinstance(node, list):
         for i, value in enumerate(node):
@@ -941,6 +1101,11 @@ def load_level(level_name):
     bg_name = params.get('background')
     params['background_path'] = get_resource_path(join('levels', bg_name)) if bg_name else None
 
+    # Optional character image (path relative to the levels/ folder).
+    # params["character_path"] is None when no image is given (a default sprite is then used).
+    char_name = params.get('character_image')
+    params['character_path'] = get_resource_path(join('levels', char_name)) if char_name else None
+
     return params, solid, ux_imp, uy_imp
 
 def bar_fraction(value, bar_max):
@@ -948,4 +1113,3 @@ def bar_fraction(value, bar_max):
     if value is None or bar_max <= 0:
         return None
     return min(max(value / bar_max, 0.0), 1.0)
-
