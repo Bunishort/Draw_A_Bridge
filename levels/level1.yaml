@@ -33,6 +33,7 @@ simulation:
   max_stress_plot: 1        # Color scale normalization factor. Higher value for more uniform blue
   f_transient_mag: 2.0e-5     # Transient force amplitude
   f_transient_freq: 0.1     # Transient force frequency
+  character_weight: 1000.0e-5   # gravity force on character
 
 # ###### Damage model parameters ######
 damage:

@@ -14,6 +14,12 @@ uniform float transient_force_active;
 uniform float f_transient_mag;
 uniform float omega_t;
 
+//Variables for the character weight
+uniform float character_weight; // force (same unit and sign convention as gravity fx: >0 = pulled towards +x)
+uniform int u_char_active;      // 1 when the weight must be applied
+uniform int u_char_col;         // cell where the character stands
+uniform int u_char_row;
+
 //Variables for attractor computation
 uniform float lm;
 uniform float u_mouse_active;
@@ -33,8 +39,10 @@ void main() {
     if (solid.y >0.0) {
 
         //Update external forces with attractor
-        vec2 f_att = imageLoad(img_att, p).xy;// previous attractor forces
-        vec2 f_transient = imageLoad(img_att, p).zw;// previous transient forces
+        vec4 att = imageLoad(img_att, p);
+        vec2 f_att = att.xy;// previous attractor forces
+        vec2 f_transient = vec2(0.0, att.w);// previous transient forces (the x component is always 0)
+        float f_char_prev = att.z;// previous character weight force (stored in the free z channel)
         vec2 f_ext = imageLoad(img_ext, p).xy;// external forces
         vec4 pv = imageLoad(img_pos_vel, p);// position and velocities
 
@@ -75,8 +83,16 @@ void main() {
             f_ext.y += f_transient.y;
         }
 
+        // character weight: constant force on the cell where the character stands.
+        // Same sign convention as gravity (f_ext.x = - force along +x, see toggle_gravity.glsl).
+        float f_char = 0.0;
+        if (u_char_active > 0 && p.x == u_char_col && p.y == u_char_row) {
+            f_char = -character_weight;
+        }
+        f_ext.x += f_char - f_char_prev;
+
         //Writing the results into buffer
-        imageStore(img_att, p, vec4(f_att, f_transient));
+        imageStore(img_att, p, vec4(f_att, f_char, f_transient.y));
         imageStore(img_ext, p, vec4(f_ext, 0.0, 0.0));
     }
 }

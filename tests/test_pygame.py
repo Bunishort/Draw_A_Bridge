@@ -69,6 +69,7 @@ def main():
     max_stress_plot = sim["max_stress_plot"]
     f_transient_mag = sim["f_transient_mag"]
     f_transient_freq = sim["f_transient_freq"]
+    character_weight = sim["character_weight"]
 
     ###### Damage model parameters ####
     dmg = params["damage"]
@@ -118,7 +119,8 @@ def main():
                                           par=params.get("par"), personal_best=params.get("personal_best"),
                                           bar_max=params.get("bar_max"),
                                           character_image=params.get("character_path"),
-                                          character_height=params.get("character_height")
+                                          character_height=params.get("character_height"),
+                                          character_weight=character_weight
                                           )
     game.run()
 

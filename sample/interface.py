@@ -373,6 +373,7 @@ class SimulationApp:
         # it is drawn at the displaced position of that cell.
         self.char_height = kwargs.get('character_height', None) or 6.0  # sprite height, in simulation cells
         self.char_move_period = 3   # frames between two moves while an arrow key stays pressed
+        self.character_weight = kwargs.get('character_weight', 0.0) or 0.0  # force on the cell under the character
         self.char_cooldown = 0
         self.char_start = self.find_character_start()
         self.char_i, self.char_j = self.char_start if self.char_start is not None else (None, None)
@@ -517,6 +518,10 @@ class SimulationApp:
         self.update_f_imp['transient_force_active'].value = 1.0
         self.update_f_imp['f_transient_mag'].value = self.f_transient_mag
         self.update_f_imp['omega_t'].value = 0
+        self.update_f_imp['character_weight'].value = self.character_weight
+        self.update_f_imp['u_char_active'].value = 0
+        self.update_f_imp['u_char_col'].value = 0
+        self.update_f_imp['u_char_row'].value = 0
 
         self.tex_att.bind_to_image(6, read=True, write=True)
 
@@ -722,6 +727,7 @@ class SimulationApp:
         if self.mode_simu:
             self.solver.ctx.finish()
             self.solver.mod_solid_buffer_update()
+            self.clear_att_buffer()  # the external forces buffer was rewritten: forget the previous forces
             self.clean_damage_buffer()
             # Reactivating gravity on the updated solid
             if self.state_gravity:  # removing gravity before solid update, reactivating it afterwards
@@ -958,6 +964,14 @@ class SimulationApp:
         self.update_f_imp['u_f_attract'].value = force
         self.update_f_imp['omega_t'] = self.f_transient_omega * self.t #transient force amplitude, temporary
 
+        # Character weight: only while the simulation runs, with gravity on and the character on a cell.
+        # When it is not applied the shader removes it (this is also how it is cancelled when leaving the simulation).
+        weight_on = self.mode_simu and self.state_gravity and self.char_i is not None
+        self.update_f_imp['u_char_active'].value = 1 if weight_on else 0
+        if weight_on:
+            self.update_f_imp['u_char_col'].value = int(self.char_j)
+            self.update_f_imp['u_char_row'].value = int(self.char_i)
+
         group_x = int(np.ceil(self.W / 16.0))
         group_y = int(np.ceil(self.H / 16.0))
 
@@ -988,6 +1002,7 @@ class SimulationApp:
 
         self.solver.ctx.finish()
         self.solver.reset(to_initial=True)
+        self.clear_att_buffer()  # the external forces buffer was rewritten: forget the previous forces
         self.reset_damage()
         self.respawn_character()
         if self.mode_simu and self.state_gravity:
@@ -995,6 +1010,13 @@ class SimulationApp:
             group_x = int(np.ceil(self.W / 16.0))
             group_y = int(np.ceil(self.H / 16.0))
             self.toggle_gravity.run(group_x, group_y)
+
+    def clear_att_buffer(self):
+        """Zero the buffer of the previous attractor / transient / character forces.
+        Needed each time the external forces buffer is rewritten from the solver:
+        the forces remembered in this buffer are then no longer in f_ext."""
+        data = np.zeros((self.H, self.W, 4), dtype='f4')
+        self.tex_att.write(data.tobytes())
 
     def reset_damage(self):
         # Also clear the CPU copies, otherwise toggle_simu() -> clean_damage_buffer() would write the old damage back
