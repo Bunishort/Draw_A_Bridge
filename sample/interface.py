@@ -382,7 +382,7 @@ class SimulationApp:
         char_path = kwargs.get('character_image', None)
         if char_path:
             try:
-                surf_char = pygame.image.load(str(char_path))
+                surf_char = pygame.image.load(get_resource_path(join('sample','data', char_path)))
             except Exception as e:
                 print(f"Character image could not be loaded, using the default sprite. ({e})")
         if surf_char is None:
@@ -1127,7 +1127,7 @@ def load_level(level_name):
     # Optional character image (path relative to the levels/ folder).
     # params["character_path"] is None when no image is given (a default sprite is then used).
     char_name = params.get('character_image')
-    params['character_path'] = get_resource_path(join('levels', char_name)) if char_name else None
+    params['character_path'] = get_resource_path(join('sample','data', char_name)) if char_name else None
 
     return params, solid, ux_imp, uy_imp
 

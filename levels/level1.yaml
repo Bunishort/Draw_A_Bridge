@@ -7,8 +7,8 @@ image: level1.png
 # Leave this line commented out (or empty) to keep the plain background.
 background: Siduhe_Bridge-4.png
 
-#character_image: character.png   # path relative to the levels/ folder (optional)
-#character_height: 6              # sprite height, in simulation cells (optional, default 6)
+character_image: spider2.png   # from sample/data
+character_height: 6              # sprite height, in simulation cells (optional, default 6)
 
 # solid count parameters
 par: 5000
