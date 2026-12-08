@@ -895,6 +895,8 @@ class SimulationApp:
             #  Reset button
             if self.draw_image_button("reset", False):
                 self.reset_level()
+                if self.mode_simu:
+                    self.toggle_simu()
 
             # #  Parameter button TODO
             # if self.draw_image_button("state_setting", self.state_settings):
