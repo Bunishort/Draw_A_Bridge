@@ -1082,6 +1082,11 @@ def resample_mask(mask, new_shape):
     counts = S[np.ix_(x1, y1)] - S[np.ix_(x0, y1)] - S[np.ix_(x1, y0)] + S[np.ix_(x0, y0)]
     return counts > 0
 
+def bar_fraction(value, bar_max):
+    """Position of value on the score bar, between 0 and 1 (None if value is missing)."""
+    if value is None or bar_max <= 0:
+        return None
+    return min(max(value / bar_max, 0.0), 1.0)
 
 def load_level(level_name):
     """Read the yaml level file and the associated images
@@ -1131,8 +1136,12 @@ def load_level(level_name):
 
     return params, solid, ux_imp, uy_imp
 
-def bar_fraction(value, bar_max):
-    """Position of value on the score bar, between 0 and 1 (None if value is missing)."""
-    if value is None or bar_max <= 0:
-        return None
-    return min(max(value / bar_max, 0.0), 1.0)
+def with_defaults(params, defaults, path=""):
+    """Fill in the missing (or empty) parameters of a dict with default values, recursively."""
+    for key, default in defaults.items():
+        if isinstance(default, dict):
+            params[key] = with_defaults(params.get(key) or {}, default, path + key + ".")
+        elif params.get(key) is None:
+            params[key] = default
+            print("Parameter '{}{}' not found in the level file, default value used: {}".format(path, key, default))
+    return params

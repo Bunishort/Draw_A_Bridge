@@ -33,16 +33,6 @@ if sys.platform.startswith('linux'):
         except OSError:
             pass
 
-def with_defaults(params, defaults, path=""):
-    """Fill in the missing (or empty) parameters of a dict with default values, recursively."""
-    for key, default in defaults.items():
-        if isinstance(default, dict):
-            params[key] = with_defaults(params.get(key) or {}, default, path + key + ".")
-        elif params.get(key) is None:
-            params[key] = default
-            print("Parameter '{}{}' not found in the level file, default value used: {}".format(path, key, default))
-    return params
-
 # ---PYGAME interface---
 def main():
     level_name = sys.argv[1] if len(sys.argv) > 1 else default_level
@@ -52,7 +42,7 @@ def main():
 
     params, solid, ux_imp, uy_imp = sample.interface.load_level(level_name)
     default_params, default_solid, default_ux_imp, default_uy_imp = sample.interface.load_level(default_paramf)
-    params = with_defaults(params, default_params)
+    params = sample.interface.with_defaults(params, default_params)
     ###### Grid size: deduced from the level image ######
     nx, ny = solid.shape
 
