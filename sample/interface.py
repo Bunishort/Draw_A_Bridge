@@ -1125,7 +1125,7 @@ LEVEL_PALETTE = (                     # (class, RGB color)
     (LEVEL_FIXED, (255, 0, 0)),       # red    : fixed solid
     (LEVEL_FREE,  (0, 0, 255)),       # blue   : free solid
 )                                     # black (anything else) : empty
-LEVEL_COLOR_TOLERANCE = 5           # max RGB distance to a palette color (0 to 441), farther pixels are empty
+LEVEL_COLOR_TOLERANCE = 127           # max RGB distance to a palette color (0 to 441), farther pixels are empty
 
 
 def classify_level_image(rgb):
@@ -1146,8 +1146,9 @@ def resample_level_labels(labels, new_shape):
     Upscaling: nearest. Downscaling: a new cell is empty only if every source cell it covers is empty
     (thin features are kept), and otherwise:
       - level entry / exit if that class is strictly the most frequent one in the cell,
-      - else fixed if the cell contains any fixed / entry / exit source cell (fixed supports stay anchored),
+      - else fixed if the cell contains any RED (fixed) source cell (fixed supports stay anchored),
       - else free.
+    Entry / exit pixels never make a cell red: no red ring appears around them where they touch blue.
     Each new cell gets exactly one class, so entry and exit cells never appear around each other."""
     if labels.shape == tuple(new_shape):
         return labels.copy()
@@ -1156,7 +1157,7 @@ def resample_level_labels(labels, new_shape):
     total = sum(count.values())
     out = np.full(new_shape, LEVEL_EMPTY, dtype=np.int8)
     out[total > 0] = LEVEL_FREE
-    out[count[LEVEL_FIXED] + count[LEVEL_ENTRY] + count[LEVEL_EXIT] > 0] = LEVEL_FIXED
+    out[count[LEVEL_FIXED] > 0] = LEVEL_FIXED
     for special in (LEVEL_ENTRY, LEVEL_EXIT):
         others = np.maximum.reduce([count[k] for k in count if k != special])
         out[count[special] > others] = special
