@@ -649,13 +649,15 @@ class SimulationApp:
     # ---   Character ---
     # ==========================================
     def find_character_start(self):
-        """Starting cell: the topmost fixed (uimp) solid cell, the leftmost one among those on the top row.
-        np.argwhere lists cells in row-major order, so the first one is the right one.
-        Without fixed cells, the first solid cell is used. None if there is no solid at all."""
-        cells = np.argwhere(self.level_entry)
-        if len(cells) == 0:
-            cells = np.argwhere(self.solver.solid)
-        return (int(cells[0][0]), int(cells[0][1])) if len(cells) > 0 else None
+        """Starting cell: the leftmost cell of level_entry, the topmost one among those on that column.
+        Without level_entry cells, the same rule is applied to the solid cells. None if there is no solid at all."""
+        for mask in (self.level_entry, self.solver.solid):
+            # Transposed matrix: np.argwhere lists the cells column by column (leftmost first),
+            # from top to bottom in each column, so the first one is the right one. Pairs are (column, row).
+            cells = np.argwhere(mask.T)
+            if len(cells) > 0:
+                return (int(cells[0][1]), int(cells[0][0]))  # (row, column)
+        return None
 
     def respawn_character(self):
         self.char_i, self.char_j = self.char_start if self.char_start is not None else (None, None)
@@ -1135,7 +1137,7 @@ def load_level(level_name):
     ux_imp[green] = 0.0                    #
     uy_imp = ux_imp.copy()
 
-    level_entry = green.copy()
+    level_entry = green & np.bitwise_not(red)
     level_exit = green & red
     # Optional background image (path relative to the levels/ folder).
     # params["background_path"] is None when no background is given.
