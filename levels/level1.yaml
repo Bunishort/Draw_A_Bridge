@@ -14,7 +14,7 @@ character_height: 6              # sprite height, in simulation cells (optional,
 
 # solid count parameters
 par: 5000
-personal_best: 1200
+personal_best: 2010
 # bar_max: 4500   # Value at the right end of the bar. Default: 25% above the largest marker
 
 # ###### Performance / Speed / Size tuning ######

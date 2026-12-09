@@ -1,3 +1,5 @@
+import os
+import re
 import yaml
 from sample.core import conv
 import numpy as np
@@ -327,6 +329,11 @@ class SimulationApp:
         self.count_every = 5           # in simulation mode, read the count from the GPU every N frames
         self._count_tick = 0
 
+        # --- End of level: a panel is shown when the character reaches a level exit cell ---
+        self.level_file = kwargs.get('level_file', None)  # yaml file of the level, updated on a new personal best
+        self.level_completed = False
+        self.completion = None   # filled when the level is completed: score, previous personal best, new_pb
+
         self.nbstep = kwargs.get('nbstep', 10) #number of simulation steps for each game frame
         self.f_attract_const = kwargs.get('f_attract_const', 1e-2) # magnitude of the attraction force when clicking during simulation
         self.fx_grav = kwargs.get('fx_grav', 0.0) # volumic force in the x direction
@@ -374,6 +381,7 @@ class SimulationApp:
 
         entry_mask = as_level_mask(kwargs.get('level_entry', None))
         exit_mask = as_level_mask(kwargs.get('level_exit', None))
+        self.exit_cells = exit_mask   # cells where the character completes the level
         data_flags = (np.stack([entry_mask, exit_mask], axis=-1) * 255).astype('u1')
         self.tex_flags = self.ctx.texture(self.solver.solid.shape[::-1], 2, data=data_flags.tobytes(), dtype='f1')
         self.tex_flags.filter = (moderngl.NEAREST, moderngl.NEAREST)
@@ -606,15 +614,15 @@ class SimulationApp:
         self.remove_damaged_gpu['scaley'] = 1 / self.solver.lm
 
 
-    def update_free_count(self):
+    def update_free_count(self, force=False):
         """Refresh self.n_free, the number of free (not fixed) solid pixels.
         Drawing mode: the solver arrays are up to date. Simulation mode: pixels are destroyed on the GPU,
-        so the mask texture is read back (small texture, but only every few frames)."""
+        so the mask texture is read back (small texture, but only every few frames, or now if force=True)."""
         if not self.mode_simu:
             self.n_free = int(np.count_nonzero(self.solver.solid_not_uimp))
             self._count_tick = 0
             return
-        if self._count_tick % self.count_every == 0:
+        if force or self._count_tick % self.count_every == 0:
             data = self.solver.tex_masks.read()
             masks = np.frombuffer(data, dtype=np.uint8).reshape(self.H, self.W, 2)
             self.n_free = int(np.count_nonzero(masks[:, :, 1]))
@@ -653,6 +661,8 @@ class SimulationApp:
 
         # Vertical markers with their label, for now keep only PB
         for value, label in ((self.personal_best, "PB"),):
+            if value is None:
+                continue
             f = bar_fraction(self.bar_max - value, self.bar_max)
             if f is None or f == 0 or f == 1:
                 continue
@@ -722,6 +732,8 @@ class SimulationApp:
             if 0 <= ni < self.H and 0 <= nj < self.W and solid[ni, nj] and self.mode_simu:
                 self.char_i, self.char_j = ni, nj
                 self.char_cooldown = self.char_move_period
+                if self.exit_cells[ni, nj]:
+                    self.complete_level()
                 break
 
     def draw_character(self):
@@ -744,6 +756,69 @@ class SimulationApp:
         self.ctx.disable(moderngl.BLEND)
 
     # Boiler plate button drawing function for IMGUI
+    # ==========================================
+    # ---   End of level ---
+    # ==========================================
+    def current_score(self):
+        """Score = what is left of the material budget (the number displayed next to the score bar)."""
+        return int(round(self.bar_max - (self.n_free - self.n_free_initial)))
+
+    def complete_level(self):
+        """The character reached a level exit: freeze the game, show the panel and keep the personal best."""
+        self.update_free_count(force=True)   # exact count right now, not the one of a few frames ago
+        score = self.current_score()
+        previous_pb = self.personal_best
+        new_pb = score > 0 and (previous_pb is None or score > previous_pb)
+        self.completion = {'score': score, 'pb': previous_pb, 'new_pb': new_pb}
+        if new_pb:
+            self.personal_best = score       # the PB marker of the score bar moves right away
+            if self.level_file:
+                try:
+                    update_yaml_value(self.level_file, 'personal_best', score)
+                except Exception as e:
+                    print(f"Personal best could not be written in {self.level_file}. ({e})")
+        self.level_completed = True
+
+    def retry_level(self):
+        """Retry button of the end of level panel: same as the reset button of the toolbar."""
+        self.reset_level()   # also hides the panel
+        if self.mode_simu:
+            self.toggle_simu()
+
+    def draw_completion_panel(self):
+        """End of level panel, centered above the toolbar. Must be called inside an imgui frame."""
+        if not self.level_completed or self.completion is None:
+            return
+        panel_w, panel_h = 440, 330
+        imgui.set_next_window_position(self.screen_size[0] / 2, (self.screen_size[1] - self.toolbar_height) / 2,
+                                       pivot_x=0.5, pivot_y=0.5)
+        imgui.set_next_window_size(panel_w, panel_h)
+        imgui.begin("Level completed panel",
+                    flags=imgui.WINDOW_NO_TITLE_BAR | imgui.WINDOW_NO_RESIZE | imgui.WINDOW_NO_MOVE |
+                          imgui.WINDOW_NO_COLLAPSE | imgui.WINDOW_NO_SCROLLBAR | imgui.WINDOW_NO_SAVED_SETTINGS)
+        style = {'title': (2.0, None), 'success': (1.6, (0.3, 1.0, 0.3, 1.0)),
+                 'info': (1.3, None), 'record': (1.6, (1.0, 0.8, 0.1, 1.0))}
+        for text, kind in completion_messages(self.completion):
+            scale, color = style[kind]
+            imgui.set_window_font_scale(scale)
+            imgui.set_cursor_pos_x((panel_w - imgui.calc_text_size(text)[0]) / 2)   # centered
+            if color is None:
+                imgui.text(text)
+            else:
+                imgui.text_colored(text, *color)
+            imgui.set_window_font_scale(1.0)
+            imgui.spacing()
+        # Buttons at the bottom of the panel
+        button_w, button_h, gap = 150, 44, 30
+        imgui.set_cursor_pos_y(panel_h - button_h - 25)
+        imgui.set_cursor_pos_x((panel_w - 2 * button_w - gap) / 2)
+        if imgui.button("Retry", button_w, button_h):
+            self.retry_level()
+        imgui.same_line(spacing=gap)
+        if imgui.button("Quit", button_w, button_h):
+            self.running = False
+        imgui.end()
+
     def draw_image_button(self, button_id, state):
         imgui.push_id(str(button_id)) # remove if different texture for each button
 
@@ -859,8 +934,8 @@ class SimulationApp:
                 if self.mode_simu:
                     self.set_attractor_state(active=0.0)
 
-            # Explicit steps in simulation mode
-            if self.mode_simu:
+            # Explicit steps in simulation mode (frozen while the end of level panel is displayed)
+            if self.mode_simu and not self.level_completed:
                 self.t += 1 / 60
                 for _ in range(self.nbstep):
                     self.solver.explicit_step()
@@ -869,7 +944,8 @@ class SimulationApp:
                 self.remove_damaged()
                 self.ctx.memory_barrier(moderngl.SHADER_IMAGE_ACCESS_BARRIER_BIT)
 
-            self.update_character()
+            if not self.level_completed:
+                self.update_character()
             self.update_free_count()
 
             # --- IMGUI toolbar drawing---
@@ -940,6 +1016,8 @@ class SimulationApp:
             self.draw_score_bar()
 
             imgui.end()
+
+            self.draw_completion_panel()
 
             # --- Texture rendering ---
             self.ctx.clear(0.1, 0.1, 0.1)
@@ -1031,6 +1109,8 @@ class SimulationApp:
     def reset_level(self):
         """Reload the level as it was loaded from the level file:
         solid, fixed points, displacements, speeds, stresses and damage are all restored."""
+        self.level_completed = False   # hide the end of level panel
+        self.completion = None
         self.t = 0.0
         # Cancel the attractor/transient forces (and clear its buffer) before the buffers are rewritten
         self.update_f_imp['f_transient_mag'] = 0.0
@@ -1071,6 +1151,48 @@ class SimulationApp:
         res = np.frombuffer(data, dtype='f4').reshape(self.solver.solid.shape[0], self.solver.solid.shape[1], 2)
         self.damage1 = res[:, :, 0].copy()
         self.damage2 = res[:, :, 1].copy()
+
+
+def completion_messages(completion):
+    """Lines of the end of level panel, as (text, style) pairs.
+    completion = {'score': int, 'pb': previous personal best or None, 'new_pb': bool}."""
+    lines = [("Level completed", 'title')]
+    if completion['score'] > 0:
+        lines.append(("Success !", 'success'))
+        lines.append(("Score : {}".format(completion['score']), 'info'))
+        pb = completion['pb']
+        lines.append(("Personal Best : {}".format(pb if pb is not None else "-"), 'info'))
+        if completion['new_pb']:
+            lines.append(("New personal best !", 'record'))
+    return lines
+
+
+def update_yaml_value(path, key, value):
+    """Set a top-level `key: value` line of a yaml file without touching anything else.
+    (yaml.dump would lose the comments and the layout of the file.)
+    An existing `key:` line gets the new value and keeps its trailing comment; otherwise the line is added at the end."""
+    with open(path, 'r', encoding='utf-8', newline='') as f:   # newline='' : keep the line endings of the file
+        text = f.read()
+    pattern = re.compile(r'^(' + re.escape(key) + r':[ \t]*)([^\s#][^#\r\n]*?)?([ \t]*(?:#[^\r\n]*)?)(?=\r?$)', re.M)
+
+    def replace(match):
+        head, tail = match.group(1), match.group(3)
+        if not head.endswith((' ', '\t')):   # "key:" alone on its line
+            head += ' '
+        if tail.startswith('#'):
+            tail = '  ' + tail
+        return head + str(value) + tail
+
+    text, n = pattern.subn(replace, text, count=1)
+    if n == 0:
+        eol = '\r\n' if '\r\n' in text else '\n'
+        if text and not text.endswith('\n'):
+            text += eol
+        text += '{}: {}{}'.format(key, value, eol)
+    tmp_path = str(path) + '.tmp'
+    with open(tmp_path, 'w', encoding='utf-8', newline='') as f:
+        f.write(text)
+    os.replace(tmp_path, path)   # the level file is never left half written
 
 
 def check_numbers(node, path=""):
@@ -1178,6 +1300,7 @@ def load_level(level_name):
     with open(level_path, "r", encoding="utf-8") as f:
         params = yaml.safe_load(f)
     check_numbers(params)
+    params['level_path'] = level_path   # used to save a new personal best
 
 
     # Level image: path relative to the levels/ folder

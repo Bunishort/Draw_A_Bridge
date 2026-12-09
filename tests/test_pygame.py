@@ -113,7 +113,8 @@ def main():
                                           character_image=params.get("character_path"),
                                           character_height=params.get("character_height"),
                                           character_weight=character_weight,
-                                          level_entry=level_entry, level_exit=level_exit
+                                          level_entry=level_entry, level_exit=level_exit,
+                                          level_file=params.get("level_path")
                                           )
     game.run()
 
