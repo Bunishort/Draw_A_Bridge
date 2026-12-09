@@ -1126,7 +1126,7 @@ def load_level(level_name):
         scale = sim_size / max(red.shape)
         new_shape = tuple(max(1, int(round(n * scale))) for n in red.shape)
         red = resample_mask(red, new_shape)
-        green = resample_mask(red, new_shape)
+        green = resample_mask(green, new_shape)
         blue = resample_mask(blue, new_shape)
 
     solid = red | green | blue             #
