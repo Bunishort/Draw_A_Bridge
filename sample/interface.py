@@ -146,6 +146,7 @@ in vec2 in_pos;
 uniform sampler2D u_tex_pos_vel;    
 uniform sampler2D u_tex_stress_old; 
 uniform sampler2D u_tex_solid; 
+uniform sampler2D u_tex_flags;      // static level flags: r = level entry, g = level exit
 
 uniform vec2 u_disp_scale; 
 uniform float u_max_stress;
@@ -155,6 +156,7 @@ uniform float u_amp;
 uniform float point_size;
 
 out float v_stress;
+flat out float v_flag;              // 0 = normal cell, 1 = level entry, 2 = level exit
 
 void main() {
     // Mapping [-1, 1] --> [0, 1] to read texture
@@ -162,6 +164,9 @@ void main() {
 
     float is_solid = texture(u_tex_solid, uv).r;
     float is_solid_not_uimp = texture(u_tex_solid, uv).g; 
+
+    vec2 flags = texture(u_tex_flags, uv).rg;
+    v_flag = (flags.g > 0.5) ? 2.0 : ((flags.r > 0.5) ? 1.0 : 0.0);
 
     if (is_solid < 0.5) {
         // empty points are projected outside of screen
@@ -197,12 +202,19 @@ void main() {
 FRAG_SHADER = """
 #version 330
 in float v_stress;
+flat in float v_flag;
 out vec4 f_color;
 
 void main() {
-    // Clamping to avoid weird colors for high stress values
-    float s = clamp(v_stress, -1.0, 1.0);
-    f_color = vec4(s, 0.5 * (1.0 - s), 1.0 - s, 1.0);
+    if (v_flag > 1.5) {
+        f_color = vec4(0.6, 0.0, 0.8, 1.0);   // level exit : violet
+    } else if (v_flag > 0.5) {
+        f_color = vec4(0.0, 0.6, 0.0, 1.0);   // level entry : dark green
+    } else {
+        // Clamping to avoid weird colors for high stress values
+        float s = clamp(v_stress, -1.0, 1.0);
+        f_color = vec4(s, 0.5 * (1.0 - s), 1.0 - s, 1.0);
+    }
 }
 """
 
@@ -335,7 +347,7 @@ class SimulationApp:
         self.level_entry = kwargs.get('level_entry', self.solver.solid)
         if not np.any(self.level_entry):
             self.level_entry = self.solver.solid
-        self.level_exit = kwargs.get('level_exit', np.zeros_like(self.solver.solid.size))
+        self.level_exit = kwargs.get('level_exit', np.zeros_like(self.solver.solid))
 
 
         #Defining constants and grid for openGL display
@@ -352,6 +364,19 @@ class SimulationApp:
 
         self.vbo_pos = self.ctx.buffer(self.pos_init.tobytes())
         self.vao = self.ctx.vertex_array(self.prog, [(self.vbo_pos, '2f', 'in_pos')])
+
+        # Level entry / exit cells: static flags read by the point shader to color them (dark green / violet).
+        # The masks given by the level are used as they are: self.level_entry may have been replaced by the
+        # solid cells above (when the level has no entry), which must not be displayed as an entry.
+        def as_level_mask(mask):
+            mask = np.asarray(mask, dtype=bool)
+            return mask if mask.shape == self.solver.solid.shape else np.zeros(self.solver.solid.shape, dtype=bool)
+
+        entry_mask = as_level_mask(kwargs.get('level_entry', None))
+        exit_mask = as_level_mask(kwargs.get('level_exit', None))
+        data_flags = (np.stack([entry_mask, exit_mask], axis=-1) * 255).astype('u1')
+        self.tex_flags = self.ctx.texture(self.solver.solid.shape[::-1], 2, data=data_flags.tobytes(), dtype='f1')
+        self.tex_flags.filter = (moderngl.NEAREST, moderngl.NEAREST)
 
         # Optional background image, displayed behind the simulation.
         # If no path is given (or loading fails), the plain clear color is kept.
@@ -936,6 +961,8 @@ class SimulationApp:
 
             self.solver.tex_masks.use(location=2)
             self.prog['u_tex_solid'].value = 2
+            self.tex_flags.use(location=5)   # texture unit 5 (0 to 2 simulation, 3 background, 4 character)
+            self.prog['u_tex_flags'].value = 5
 
             self.prog['u_mode'].value = 1 if self.mode_simu else 0
             self.prog['u_amp'].value = 1.0 # SHOULD BE =1 for destruction when out of screen
@@ -1060,17 +1087,12 @@ def check_numbers(node, path=""):
         raise ValueError("Parameter '{}' was read as text {!r} instead of number ".format(path, node))
 
 
-def resample_mask(mask, new_shape):
-    """Resample a boolean matrix to new_shape without interpolation (values stay True/False).
-    Upscaling: each new cell takes the value of the source cell under its center (nearest).
-    Downscaling: a new cell is True if ANY source cell it covers is True, so thin features
-    (e.g. a 2x2 pixel fixed point) are never lost.
-    """
+def _resample_counts(mask, new_shape):
+    """For a boolean matrix and a new shape, number of True source cells under each new cell.
+    Upscaling: each new cell looks at the source cell under its center (nearest), so counts are 0 or 1.
+    Downscaling: each new cell covers all the source cells it overlaps."""
     nx, ny = mask.shape
     new_nx, new_ny = new_shape
-    if (nx, ny) == (new_nx, new_ny):
-        return mask.copy()
-
 
     def ranges(n_old, n_new):
         i = np.arange(n_new)
@@ -1083,14 +1105,63 @@ def resample_mask(mask, new_shape):
             end = np.minimum(np.maximum(end, start + 1), n_old)
         return start, end
 
-
     x0, x1 = ranges(nx, new_nx)
     y0, y1 = ranges(ny, new_ny)
     # 2D prefix sum : number of True cells in every rectangle, computed in one go
     S = np.zeros((nx + 1, ny + 1), dtype=np.int64)
     S[1:, 1:] = mask.astype(np.int64).cumsum(axis=0).cumsum(axis=1)
-    counts = S[np.ix_(x1, y1)] - S[np.ix_(x0, y1)] - S[np.ix_(x1, y0)] + S[np.ix_(x0, y0)]
-    return counts > 0
+    return S[np.ix_(x1, y1)] - S[np.ix_(x0, y1)] - S[np.ix_(x1, y0)] + S[np.ix_(x0, y0)]
+
+
+# ---------------------------------------------------------------------------
+# Level image : every pixel belongs to exactly ONE class, found from its color.
+# Colors are matched to the closest color of the palette, so anti-aliased edges
+# (Gimp brushes, image scaling) do not create fake classes (no more "red + green = exit" mix).
+# ---------------------------------------------------------------------------
+LEVEL_EMPTY, LEVEL_EXIT, LEVEL_ENTRY, LEVEL_FIXED, LEVEL_FREE = 0, 1, 2, 3, 4
+LEVEL_PALETTE = (                     # (class, RGB color)
+    (LEVEL_EXIT,  (255, 255, 0)),     # yellow : level exit (fixed solid)
+    (LEVEL_ENTRY, (0, 255, 0)),       # green  : level entry (fixed solid)
+    (LEVEL_FIXED, (255, 0, 0)),       # red    : fixed solid
+    (LEVEL_FREE,  (0, 0, 255)),       # blue   : free solid
+)                                     # black (anything else) : empty
+LEVEL_COLOR_TOLERANCE = 5           # max RGB distance to a palette color (0 to 441), farther pixels are empty
+
+
+def classify_level_image(rgb):
+    """rgb : uint8 array [x, y, 3]. Returns a matrix [x, y] of LEVEL_* classes."""
+    rgb = rgb[:, :, :3].astype(np.int32)
+    labels = np.full(rgb.shape[:2], LEVEL_EMPTY, dtype=np.int8)
+    best = np.full(rgb.shape[:2], LEVEL_COLOR_TOLERANCE ** 2 + 1, dtype=np.int32)  # squared distances
+    for level_class, color in LEVEL_PALETTE:
+        dist = ((rgb - np.array(color, dtype=np.int32)) ** 2).sum(axis=2)
+        closer = dist < best
+        labels[closer] = level_class
+        best[closer] = dist[closer]
+    return labels
+
+
+def resample_level_labels(labels, new_shape):
+    """Resample a matrix of LEVEL_* classes to new_shape, without interpolation.
+    Upscaling: nearest. Downscaling: a new cell is empty only if every source cell it covers is empty
+    (thin features are kept), and otherwise:
+      - level entry / exit if that class is strictly the most frequent one in the cell,
+      - else fixed if the cell contains any fixed / entry / exit source cell (fixed supports stay anchored),
+      - else free.
+    Each new cell gets exactly one class, so entry and exit cells never appear around each other."""
+    if labels.shape == tuple(new_shape):
+        return labels.copy()
+    count = {k: _resample_counts(labels == k, new_shape)
+             for k in (LEVEL_EXIT, LEVEL_ENTRY, LEVEL_FIXED, LEVEL_FREE)}
+    total = sum(count.values())
+    out = np.full(new_shape, LEVEL_EMPTY, dtype=np.int8)
+    out[total > 0] = LEVEL_FREE
+    out[count[LEVEL_FIXED] + count[LEVEL_ENTRY] + count[LEVEL_EXIT] > 0] = LEVEL_FIXED
+    for special in (LEVEL_ENTRY, LEVEL_EXIT):
+        others = np.maximum.reduce([count[k] for k in count if k != special])
+        out[count[special] > others] = special
+    return out
+
 
 def bar_fraction(value, bar_max):
     """Position of value on the score bar, between 0 and 1 (None if value is missing)."""
@@ -1115,9 +1186,7 @@ def load_level(level_name):
     surf = pygame.transform.rotate(surf, 90)
 
     rgb = pygame.surfarray.array3d(surf)
-    red = rgb[:, :, 0] >= 200
-    green = rgb[:, :, 1] >= 200
-    blue = rgb[:, :, 2] >= 200
+    labels = classify_level_image(rgb)
 
     # Optional uniform rescaling: the largest dimension of the grid becomes params["sim_size"]
     sim_size = params.get('sim_size')
@@ -1125,20 +1194,19 @@ def load_level(level_name):
         sim_size = int(sim_size)
         if sim_size < 1:
             raise ValueError("sim_size must be a positive integer, got {}".format(sim_size))
-        scale = sim_size / max(red.shape)
-        new_shape = tuple(max(1, int(round(n * scale))) for n in red.shape)
-        red = resample_mask(red, new_shape)
-        green = resample_mask(green, new_shape)
-        blue = resample_mask(blue, new_shape)
+        scale = sim_size / max(labels.shape)
+        new_shape = tuple(max(1, int(round(n * scale))) for n in labels.shape)
+        labels = resample_level_labels(labels, new_shape)
 
-    solid = red | green | blue             #
-    ux_imp = np.full(solid.shape, np.nan)  #
-    ux_imp[red] = 0.0
-    ux_imp[green] = 0.0                    #
+    level_entry = labels == LEVEL_ENTRY
+    level_exit = labels == LEVEL_EXIT
+    fixed = (labels == LEVEL_FIXED) | level_entry | level_exit   # entry and exit cells are fixed solid too
+
+    solid = labels != LEVEL_EMPTY
+    ux_imp = np.full(solid.shape, np.nan)
+    ux_imp[fixed] = 0.0
     uy_imp = ux_imp.copy()
 
-    level_entry = green & np.bitwise_not(red)
-    level_exit = green & red
     # Optional background image (path relative to the levels/ folder).
     # params["background_path"] is None when no background is given.
     bg_name = params.get('background')
