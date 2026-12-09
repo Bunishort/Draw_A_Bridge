@@ -332,6 +332,12 @@ class SimulationApp:
             self.f_transient_omega = 2*np.pi * kwargs.get('f_transient_freq', 1.0) #transient force pulsation, temporary
         self.t = 0.0
 
+        self.level_entry = kwargs.get('level_entry', self.solver.solid)
+        if not np.any(self.level_entry):
+            self.level_entry = self.solver.solid
+        self.level_exit = kwargs.get('level_exit', np.zeros_like(self.solver.solid.size))
+
+
         #Defining constants and grid for openGL display
         self.point_size = self.screen_size[0] / self.W + 0.5
 
@@ -646,7 +652,7 @@ class SimulationApp:
         """Starting cell: the topmost fixed (uimp) solid cell, the leftmost one among those on the top row.
         np.argwhere lists cells in row-major order, so the first one is the right one.
         Without fixed cells, the first solid cell is used. None if there is no solid at all."""
-        cells = np.argwhere(self.solver.is_uimp)
+        cells = np.argwhere(self.level_entry)
         if len(cells) == 0:
             cells = np.argwhere(self.solver.solid)
         return (int(cells[0][0]), int(cells[0][1])) if len(cells) > 0 else None
@@ -686,7 +692,7 @@ class SimulationApp:
             if ddi == 0 and ddj == 0:
                 continue
             ni, nj = self.char_i + ddi, self.char_j + ddj
-            if 0 <= ni < self.H and 0 <= nj < self.W and solid[ni, nj]:
+            if 0 <= ni < self.H and 0 <= nj < self.W and solid[ni, nj] and self.mode_simu:
                 self.char_i, self.char_j = ni, nj
                 self.char_cooldown = self.char_move_period
                 break
@@ -1108,6 +1114,7 @@ def load_level(level_name):
 
     rgb = pygame.surfarray.array3d(surf)
     red = rgb[:, :, 0] >= 200
+    green = rgb[:, :, 1] >= 200
     blue = rgb[:, :, 2] >= 200
 
     # Optional uniform rescaling: the largest dimension of the grid becomes params["sim_size"]
@@ -1119,13 +1126,17 @@ def load_level(level_name):
         scale = sim_size / max(red.shape)
         new_shape = tuple(max(1, int(round(n * scale))) for n in red.shape)
         red = resample_mask(red, new_shape)
+        green = resample_mask(red, new_shape)
         blue = resample_mask(blue, new_shape)
 
-    solid = red | blue                     #
+    solid = red | green | blue             #
     ux_imp = np.full(solid.shape, np.nan)  #
-    ux_imp[red] = 0.0                      #
+    ux_imp[red] = 0.0
+    ux_imp[green] = 0.0                    #
     uy_imp = ux_imp.copy()
 
+    level_entry = green.copy()
+    level_exit = green & red
     # Optional background image (path relative to the levels/ folder).
     # params["background_path"] is None when no background is given.
     bg_name = params.get('background')
@@ -1136,7 +1147,7 @@ def load_level(level_name):
     char_name = params.get('character_image')
     params['character_path'] = get_resource_path(join('sample','data', char_name)) if char_name else None
 
-    return params, solid, ux_imp, uy_imp
+    return params, solid, ux_imp, uy_imp, level_entry, level_exit
 
 def with_defaults(params, defaults, path=""):
     """Fill in the missing (or empty) parameters of a dict with default values, recursively."""

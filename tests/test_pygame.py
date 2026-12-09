@@ -12,13 +12,13 @@ from context import sample
 import moderngl
 
 ##TODO list
-# Transient force : separate x and y directions, button to activate (or activate along gravity ??). Apply only on green solid ?
-# Solid not uimp count. Referend count for each level and personal best updated in yaml file
-# Levels win/lose mechanics : lose if initial bricks are broken, win if it can withstand gravity for 10 sec
+# Solid not uimp count. personal best updated in yaml file. Add rubber and destroyed to the count
+# Levels win/lose mechanics : ants must go from left green to right green. THey follow the spider path. Each pixel visited by the spider attracts the ants
 # Next : Ants. Entry/Exit. Gates at entry and exit. Ants displacements from potential from previous ants.
-# Ants go back to entry if exit is closed following their initial path ??? Meh, it would need a lot of memory.
 # Spider cross first to exit, leaving a big scent trail
-# Drawing mechanics : keep freehand but add two points + chain path, with adjustable tension and up or down. Spider movements.
+# Drawing mechanics : keep freehand but add two points + chain path, with adjustable tension and up or down. Specific draw mode which can be toggled
+# Spider movement only in simu mode. Start at leftest green, end at rightest green
+# Score is better if path is shortest and wide (ant speed anf efficiency to be measured)
 default_level = "level1.yaml"
 default_param_file = "level1.yaml"
 
@@ -35,13 +35,15 @@ if sys.platform.startswith('linux'):
 
 # ---PYGAME interface---
 def main():
+    #TODO simplify by putting everything in a function in interface
     level_name = sys.argv[1] if len(sys.argv) > 1 else default_level
     default_paramf = sys.argv[2] if len(sys.argv) > 2 else default_param_file
 
     pygame.init()
 
-    params, solid, ux_imp, uy_imp = sample.interface.load_level(level_name)
-    default_params, default_solid, default_ux_imp, default_uy_imp = sample.interface.load_level(default_paramf)
+    params, solid, ux_imp, uy_imp, level_entry, level_exit = sample.interface.load_level(level_name)
+    default_params, default_solid, default_ux_imp, default_uy_imp,\
+        default_entry, default_exit = sample.interface.load_level(default_paramf)
     params = sample.interface.with_defaults(params, default_params)
     ###### Grid size: deduced from the level image ######
     nx, ny = solid.shape
@@ -110,7 +112,8 @@ def main():
                                           bar_max=params.get("bar_max"),
                                           character_image=params.get("character_path"),
                                           character_height=params.get("character_height"),
-                                          character_weight=character_weight
+                                          character_weight=character_weight,
+                                          level_entry=level_entry, level_exit=level_exit
                                           )
     game.run()
 
