@@ -7,6 +7,10 @@ image: level3.png
 # Leave this line commented out (or empty) to keep the plain background.
 background: YelangheRailwayByHighestBridges.png
 
+# solid count parameters
+par: 7000
+personal_best: 2258
+
 # ###### Performance / Speed / Size tuning ######
 sim_size: 280 #number of simulation cells in the largest dimension x or y (OPTIONAL)
 screen_size: [1400, 1000]   # Window size in pixels

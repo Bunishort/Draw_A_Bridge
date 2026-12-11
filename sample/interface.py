@@ -1242,7 +1242,7 @@ def _resample_counts(mask, new_shape):
 # ---------------------------------------------------------------------------
 LEVEL_EMPTY, LEVEL_EXIT, LEVEL_ENTRY, LEVEL_FIXED, LEVEL_FREE = 0, 1, 2, 3, 4
 LEVEL_PALETTE = (                     # (class, RGB color)
-    (LEVEL_EXIT,  (255, 255, 0)),     # yellow : level exit (fixed solid)
+    (LEVEL_EXIT,  (255, 0, 255)),     # violet : level exit (fixed solid)
     (LEVEL_ENTRY, (0, 255, 0)),       # green  : level entry (fixed solid)
     (LEVEL_FIXED, (255, 0, 0)),       # red    : fixed solid
     (LEVEL_FREE,  (0, 0, 255)),       # blue   : free solid
