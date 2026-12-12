@@ -1159,11 +1159,13 @@ def completion_messages(completion):
     lines = [("Level completed", 'title')]
     if completion['score'] > 0:
         lines.append(("Success !", 'success'))
-        lines.append(("Score : {}".format(completion['score']), 'info'))
-        pb = completion['pb']
-        lines.append(("Personal Best : {}".format(pb if pb is not None else "-"), 'info'))
-        if completion['new_pb']:
-            lines.append(("New personal best !", 'record'))
+    else:
+        lines.append("-", 'success')
+    lines.append(("Score : {}".format(completion['score']), 'info'))
+    pb = completion['pb']
+    lines.append(("Personal Best : {}".format(pb if pb is not None else "-"), 'info'))
+    if completion['new_pb']:
+        lines.append(("New personal best !", 'record'))
     return lines
 
 
