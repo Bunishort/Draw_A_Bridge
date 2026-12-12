@@ -333,6 +333,7 @@ class SimulationApp:
         self.level_file = kwargs.get('level_file', None)  # yaml file of the level, updated on a new personal best
         self.level_completed = False
         self.completion = None   # filled when the level is completed: score, previous personal best, new_pb
+        self.score_frozen = False   # True after 'Keep playing': the game goes on but the score no longer changes
 
         self.nbstep = kwargs.get('nbstep', 10) #number of simulation steps for each game frame
         self.f_attract_const = kwargs.get('f_attract_const', 1e-2) # magnitude of the attraction force when clicking during simulation
@@ -617,7 +618,10 @@ class SimulationApp:
     def update_free_count(self, force=False):
         """Refresh self.n_free, the number of free (not fixed) solid pixels.
         Drawing mode: the solver arrays are up to date. Simulation mode: pixels are destroyed on the GPU,
-        so the mask texture is read back (small texture, but only every few frames, or now if force=True)."""
+        so the mask texture is read back (small texture, but only every few frames, or now if force=True).
+        Once the score is frozen (end of level panel, 'Keep playing') the count no longer changes."""
+        if self.score_frozen:
+            return
         if not self.mode_simu:
             self.n_free = int(np.count_nonzero(self.solver.solid_not_uimp))
             self._count_tick = 0
@@ -765,6 +769,8 @@ class SimulationApp:
 
     def complete_level(self):
         """The character reached a level exit: freeze the game, show the panel and keep the personal best."""
+        if self.level_completed or self.score_frozen:   # already completed (and the player kept playing)
+            return
         self.update_free_count(force=True)   # exact count right now, not the one of a few frames ago
         score = self.current_score()
         previous_pb = self.personal_best
@@ -785,11 +791,24 @@ class SimulationApp:
         if self.mode_simu:
             self.toggle_simu()
 
+    def continue_playing(self):
+        """'Keep playing' button of the end of level panel: the game goes on, the score stays as it is
+        (count frozen, no new level completion, personal best not touched again) until the next reset."""
+        self.score_frozen = True
+        self.level_completed = False   # hides the panel, the simulation and the character run again
+
+    def next_level(self):
+        """'Next' button of the end of level panel. Not used yet."""
+        pass
+
+    def quit_game(self):
+        self.running = False
+
     def draw_completion_panel(self):
         """End of level panel, centered above the toolbar. Must be called inside an imgui frame."""
         if not self.level_completed or self.completion is None:
             return
-        panel_w, panel_h = 440, 330
+        panel_w, panel_h = 520, 330
         imgui.set_next_window_position(self.screen_size[0] / 2, (self.screen_size[1] - self.toolbar_height) / 2,
                                        pivot_x=0.5, pivot_y=0.5)
         imgui.set_next_window_size(panel_w, panel_h)
@@ -809,14 +828,24 @@ class SimulationApp:
             imgui.set_window_font_scale(1.0)
             imgui.spacing()
         # Buttons at the bottom of the panel
-        button_w, button_h, gap = 150, 44, 30
+        buttons = (("Retry", self.retry_level, True),
+                   ("Keep playing", self.continue_playing, True),
+                   ("Next", self.next_level, False),   # greyed out while not used
+                   ("Quit", self.quit_game, True))
+        button_w, button_h, gap = 110, 44, 16
         imgui.set_cursor_pos_y(panel_h - button_h - 25)
-        imgui.set_cursor_pos_x((panel_w - 2 * button_w - gap) / 2)
-        if imgui.button("Retry", button_w, button_h):
-            self.retry_level()
-        imgui.same_line(spacing=gap)
-        if imgui.button("Quit", button_w, button_h):
-            self.running = False
+        imgui.set_cursor_pos_x((panel_w - len(buttons) * button_w - (len(buttons) - 1) * gap) / 2)
+        for i, (label, action, enabled) in enumerate(buttons):
+            if i > 0:
+                imgui.same_line(spacing=gap)
+            if not enabled:
+                imgui.push_style_var(imgui.STYLE_ALPHA, 0.4)
+            clicked = imgui.button(label, button_w, button_h)
+            if not enabled:
+                imgui.pop_style_var()
+            if clicked and enabled:
+                action()
+                break
         imgui.end()
 
     def draw_image_button(self, button_id, state):
@@ -1111,6 +1140,7 @@ class SimulationApp:
         solid, fixed points, displacements, speeds, stresses and damage are all restored."""
         self.level_completed = False   # hide the end of level panel
         self.completion = None
+        self.score_frozen = False
         self.t = 0.0
         # Cancel the attractor/transient forces (and clear its buffer) before the buffers are rewritten
         self.update_f_imp['f_transient_mag'] = 0.0
@@ -1160,7 +1190,7 @@ def completion_messages(completion):
     if completion['score'] > 0:
         lines.append(("Success !", 'success'))
     else:
-        lines.append("-", 'success')
+        lines.append(("-", 'success'))
     lines.append(("Score : {}".format(completion['score']), 'info'))
     pb = completion['pb']
     lines.append(("Personal Best : {}".format(pb if pb is not None else "-"), 'info'))
