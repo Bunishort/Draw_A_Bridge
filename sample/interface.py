@@ -922,6 +922,9 @@ class SimulationApp:
         self.mode_simu = not self.mode_simu
         if self.mode_simu:
             self.save_snapshot()   # state of the drawing mode, before the simulation starts
+            # Everything drawn so far (solid without any damage) gets the minimum damage: from now on,
+            # losing one of these bricks counts in the score. Already damaged bricks keep their damage.
+            self.damage2[self.solver.solid & (self.damage2 == 0)] = self.initial_damage
             self.solver.ctx.finish()
             self.solver.mod_solid_buffer_update()
             self.clear_att_buffer()  # the external forces buffer was rewritten: forget the previous forces
