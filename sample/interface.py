@@ -1015,9 +1015,7 @@ class SimulationApp:
 
             imgui.begin("Toolbar", flags=imgui.WINDOW_NO_TITLE_BAR | imgui.WINDOW_NO_RESIZE | imgui.WINDOW_NO_MOVE)
 
-            # Simulation/Draw button
-            if self.draw_image_button("mode_simu", self.mode_simu):
-                self.toggle_simu()
+
 
             # Gravity button, toggle only if level already completed
             if self.mode_simu and self.score_frozen:
@@ -1030,6 +1028,9 @@ class SimulationApp:
             else:
                 self.draw_image_button("state_gravity", False)
 
+            # Simulation/Draw button
+            if self.draw_image_button("mode_simu", self.mode_simu):
+                self.toggle_simu()
             # draw mode button
             state = not self.mode_simu and not self.draw_fixed and not self.state_rubber
             if self.draw_image_button("draw", state):
