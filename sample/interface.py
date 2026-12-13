@@ -334,6 +334,7 @@ class SimulationApp:
         self.level_completed = False
         self.completion = None   # filled when the level is completed: score, previous personal best, new_pb
         self.score_frozen = False   # True after 'Keep playing': the game goes on but the score no longer changes
+        self.snapshot = None   # state saved when the simulation is started, see save_snapshot()
 
         self.nbstep = kwargs.get('nbstep', 10) #number of simulation steps for each game frame
         self.f_attract_const = kwargs.get('f_attract_const', 1e-2) # magnitude of the attraction force when clicking during simulation
@@ -532,7 +533,7 @@ class SimulationApp:
         self.tex_btn_active = {}
         # mode simu / state gravity / draw fixed/ rubber / state_setting
         #option for later : reset pos/velocity, save simulation, load simulation
-        for button_id in ["mode_simu", "state_gravity", "draw", "draw_fixed", "state_rubber", "cursor_size_state", "reset", "state_setting"]:
+        for button_id in ["mode_simu", "state_gravity", "draw", "draw_fixed", "state_rubber", "cursor_size_state", "reset", "state_setting", "restore"]:
             self.tex_btn_passive[button_id] = create_ui_texture_file(get_resource_path(join('sample', 'data', button_id + '_passive.png')))
             self.tex_btn_active[button_id]  = create_ui_texture_file(get_resource_path(join('sample', 'data', button_id + '_active.png')))
 
@@ -797,6 +798,34 @@ class SimulationApp:
         self.score_frozen = True
         self.level_completed = False   # hides the panel, the simulation and the character run again
 
+    def save_snapshot(self):
+        """Copy of everything that defines the state when the simulation is started: displacements, speeds,
+        stresses, solid, imposed displacements, forces (solver), damage, time, and the character position.
+        The GPU textures are filled from these fields when the simulation starts, so nothing else is needed."""
+        self.snapshot = {'solver': self.solver.get_state(),
+                         'damage1': self.damage1.copy(), 'damage2': self.damage2.copy(),
+                         't': self.t, 'character': (self.char_i, self.char_j)}
+
+    def restore_snapshot(self):
+        """Back to the state saved by save_snapshot(), in drawing mode (press play to run it again)."""
+        if self.snapshot is None:
+            return
+        snap = self.snapshot
+        self.solver.ctx.finish()   # wait for the GPU before the buffers are rewritten
+        self.mode_simu = False     # the simulation fields on the GPU are dropped, no need to read them back
+        self.solver.set_state(snap['solver'])
+        self.damage1 = snap['damage1'].copy()
+        self.damage2 = snap['damage2'].copy()
+        self.solver.mod_solid_buffer_update()   # displacements, speeds, stresses, forces, solid -> GPU
+        self.clear_att_buffer()                 # no attractor / transient / character force remembered
+        self.clean_damage_buffer()              # damage -> GPU
+        self.t = snap['t']
+        self.char_i, self.char_j = snap['character']
+        self.char_cooldown = 0
+        self.level_completed = False            # hide the end of level panel, the score runs again
+        self.completion = None
+        self.score_frozen = False
+
     def next_level(self):
         """'Next' button of the end of level panel. Not used yet."""
         pass
@@ -862,6 +891,7 @@ class SimulationApp:
     def toggle_simu(self):
         self.mode_simu = not self.mode_simu
         if self.mode_simu:
+            self.save_snapshot()   # state of the drawing mode, before the simulation starts
             self.solver.ctx.finish()
             self.solver.mod_solid_buffer_update()
             self.clear_att_buffer()  # the external forces buffer was rewritten: forget the previous forces
@@ -1035,6 +1065,16 @@ class SimulationApp:
                 self.reset_level()
                 if self.mode_simu:
                     self.toggle_simu()
+
+            #  Restore button : back to the state saved when the simulation was started (greyed out before the first run)
+            can_restore = self.snapshot is not None
+            if not can_restore:
+                imgui.push_style_var(imgui.STYLE_ALPHA, 0.4)
+            restore_clicked = self.draw_image_button("restore", False)
+            if not can_restore:
+                imgui.pop_style_var()
+            if restore_clicked and can_restore:
+                self.restore_snapshot()
 
             # #  Parameter button TODO
             # if self.draw_image_button("state_setting", self.state_settings):

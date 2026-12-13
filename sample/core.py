@@ -721,6 +721,25 @@ class ElasticProblem:
 
         return
 
+    # Numpy fields describing the whole state of the solid (the GPU textures are rewritten from them
+    # by mod_solid_buffer_update() / mod_solid_update_solid())
+    STATE_FIELDS = ('solid', 'ux_imp', 'uy_imp', 'is_uimp', 'solid_not_uimp',
+                    'ux', 'uy', 'vx', 'vy',
+                    'sxx_x_old', 'syy_x_old', 'sxy_x_old', 'sxx_y_old', 'syy_y_old', 'sxy_y_old',
+                    'fx_imp', 'fy_imp', 'px_bound', 'py_bound', 'bx', 'by')
+
+    def get_state(self):
+        """Copy of all the fields of the state (displacements, speeds, stresses, solid, imposed
+        displacements and forces). Copies, so that the simulation can go on without changing them."""
+        return {name: np.array(getattr(self, name), copy=True)
+                for name in self.STATE_FIELDS if hasattr(self, name)}
+
+    def set_state(self, state):
+        """Put back a state given by get_state(). The GPU textures are not touched: call
+        mod_solid_buffer_update() afterwards."""
+        for name, value in state.items():
+            setattr(self, name, np.array(value, copy=True))
+
     def reset(self, to_initial=False):
         """Reset the simulation state (displacements, speeds, stresses).
         to_initial=False : the solid and the imposed displacements are erased.
