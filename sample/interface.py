@@ -335,6 +335,10 @@ class SimulationApp:
         self.completion = None   # filled when the level is completed: score, previous personal best, new_pb
         self.score_frozen = False   # True after 'Keep playing': the game goes on but the score no longer changes
         self.snapshot = None   # state saved when the simulation is started, see save_snapshot()
+        # Lost bricks: initial bricks or at least partially damaged bricks that disappeared (destroyed or erased).
+        # They keep counting as used material, lost_brick_points each (1 = as if they were still there).
+        self.lost_count = 0
+        self.lost_brick_points = 1
 
         self.nbstep = kwargs.get('nbstep', 10) #number of simulation steps for each game frame
         self.f_attract_const = kwargs.get('f_attract_const', 1e-2) # magnitude of the attraction force when clicking during simulation
@@ -585,7 +589,11 @@ class SimulationApp:
         # Damage texture
         self.damage1 = np.zeros(self.solver.solid.shape)
         self.damage2 = np.zeros(self.solver.solid.shape)
-        data_damage = np.stack([np.zeros(self.solver.solid.shape), np.zeros(self.solver.solid.shape)], axis=-1).astype('f4')
+        # Tiny damage given to every brick of the initial solid: a brick that disappears while it has some
+        # damage counts in the score (see SimulationApp.lost_count), so no copy of the initial solid is needed.
+        self.initial_damage = 1e-6
+        self.damage2[self.solver.solid] = self.initial_damage   # initial solid: tiny damage from the start
+        data_damage = np.stack([self.damage1, self.damage2], axis=-1).astype('f4')
         self.tex_damage = self.ctx.texture(self.solver.solid.shape[::-1], 2, data=data_damage.tobytes(), dtype='f4')
 
         self.update_damage_gpu = self.ctx.compute_shader(source_code_damage)
@@ -614,7 +622,9 @@ class SimulationApp:
         self.remove_damaged_gpu['height'] = self.solver.solid.shape[0]
         self.remove_damaged_gpu['scalex'] = 1 / self.solver.lm
         self.remove_damaged_gpu['scaley'] = 1 / self.solver.lm
-
+        # Counter of the bricks removed on the GPU while damaged (storage buffer read by drain_lost_counter())
+        self.buf_lost = self.ctx.buffer(np.zeros(1, dtype=np.uint32).tobytes())
+        self.buf_lost.bind_to_storage_buffer(binding=8)
 
     def update_free_count(self, force=False):
         """Refresh self.n_free, the number of free (not fixed) solid pixels.
@@ -659,7 +669,7 @@ class SimulationApp:
 
         # Bar: blue background, black filling, white outline
         draw_list.add_rect_filled(x0, y0, x1, y1, col_blue, bar_h / 2)
-        frac = bar_fraction(self.n_free-self.n_free_initial, self.bar_max)
+        frac = bar_fraction(self.used_material(), self.bar_max)
         if frac > 0:
             draw_list.add_rect_filled(x0 + 2, y0 + 2, x0 + 2 + (bar_w - 4) * frac, y1 - 2, col_black, (bar_h - 4) / 2)
         draw_list.add_rect(x0, y0, x1, y1, col_white, bar_h / 2, thickness=2.0)
@@ -679,7 +689,7 @@ class SimulationApp:
 
         # Exact count, on the left of the bar
         imgui.set_window_font_scale(2.0)
-        txt = str(self.bar_max - (self.n_free - self.n_free_initial))
+        txt = str(self.current_score())
         tw = imgui.calc_text_size(txt)[0]
         text_h = imgui.get_text_line_height()
         draw_list.add_text(x0 - 12 - tw, y0 + (bar_h - text_h) / 2, col_white, txt)
@@ -766,7 +776,26 @@ class SimulationApp:
     # ==========================================
     def current_score(self):
         """Score = what is left of the material budget (the number displayed next to the score bar)."""
-        return int(round(self.bar_max - (self.n_free - self.n_free_initial)))
+        return int(round(self.bar_max - self.used_material()))
+
+    def used_material(self):
+        """Material counted against the budget: the free bricks added to the initial ones, plus the lost bricks
+        (initial bricks, or at least partially damaged ones, that disappeared). Losing such a brick no longer
+        gives points back: n_free goes down by one and lost_count goes up by one."""
+        return (self.n_free - self.n_free_initial) + self.lost_brick_points * self.lost_count
+
+    def drain_lost_counter(self):
+        """Add to lost_count the bricks removed on the GPU (remove_damaged.glsl) since the last call."""
+        self.ctx.memory_barrier()   # the shader writes the counter, the CPU reads it
+        n = int(np.frombuffer(self.buf_lost.read(), dtype=np.uint32)[0])
+        if n:
+            self.lost_count += n
+            self.buf_lost.write(np.zeros(1, dtype=np.uint32).tobytes())
+
+    def reset_lost_count(self, value=0):
+        """Set lost_count (0 for a new level) and clear the GPU counter."""
+        self.lost_count = value
+        self.buf_lost.write(np.zeros(1, dtype=np.uint32).tobytes())
 
     def complete_level(self):
         """The character reached a level exit: freeze the game, show the panel and keep the personal best."""
@@ -804,7 +833,7 @@ class SimulationApp:
         The GPU textures are filled from these fields when the simulation starts, so nothing else is needed."""
         self.snapshot = {'solver': self.solver.get_state(),
                          'damage1': self.damage1.copy(), 'damage2': self.damage2.copy(),
-                         't': self.t, 'character': (self.char_i, self.char_j)}
+                         't': self.t, 'character': (self.char_i, self.char_j), 'lost_count': self.lost_count}
 
     def restore_snapshot(self):
         """Back to the state saved by save_snapshot(), in drawing mode (press play to run it again)."""
@@ -819,6 +848,7 @@ class SimulationApp:
         self.solver.mod_solid_buffer_update()   # displacements, speeds, stresses, forces, solid -> GPU
         self.clear_att_buffer()                 # no attractor / transient / character force remembered
         self.clean_damage_buffer()              # damage -> GPU
+        self.reset_lost_count(snap['lost_count'])
         self.t = snap['t']
         self.char_i, self.char_j = snap['character']
         self.char_cooldown = 0
@@ -907,6 +937,8 @@ class SimulationApp:
             self.update_f_imp['f_transient_mag'] = 0.0
             self.set_attractor_state(active=0.0)
             self.update_f_imp['f_transient_mag'] = self.f_transient_mag
+            if not self.score_frozen:
+                self.drain_lost_counter()
             self.solver.get_results()
             self.get_damage()
 
@@ -970,6 +1002,7 @@ class SimulationApp:
                         draw = 0
 
                     if m_left or m_right:
+                        solid_before = self.solver.solid.copy()
                         dist = int(np.sqrt((gx - self.gx_old) ** 2 + (gy - self.gy_old) ** 2))
                         for i in range(1, dist + 2):
                             gxt = int(self.gx_old + (gx - self.gx_old) * i / (dist + 1))
@@ -977,6 +1010,9 @@ class SimulationApp:
                             self.solver.mod_solid(gyt, gxt, draw,
                                                   self.draw_fixed, self.cursor_size)
                         self.solver.mod_solid_update_solid()
+                        # Erased bricks that were initial or damaged count (damage2 > 0 for both)
+                        erased = solid_before & np.bitwise_not(self.solver.solid)
+                        self.lost_count += int(np.count_nonzero(erased & (self.damage2 > 0)))
                         self.damage1[np.bitwise_not(self.solver.solid)] = 0.0
                         self.damage2[np.bitwise_not(self.solver.solid)] = 0.0
                         self.clean_damage_buffer()
@@ -1002,6 +1038,8 @@ class SimulationApp:
                 self.ctx.memory_barrier(moderngl.SHADER_IMAGE_ACCESS_BARRIER_BIT)
                 self.remove_damaged()
                 self.ctx.memory_barrier(moderngl.SHADER_IMAGE_ACCESS_BARRIER_BIT)
+                if not self.score_frozen:
+                    self.drain_lost_counter()
 
             if not self.level_completed:
                 self.update_character()
@@ -1191,6 +1229,7 @@ class SimulationApp:
         self.solver.reset(to_initial=True)
         self.clear_att_buffer()  # the external forces buffer was rewritten: forget the previous forces
         self.reset_damage()
+        self.reset_lost_count()
         self.respawn_character()
         if self.mode_simu and self.state_gravity:
             # reset() rewrote the external forces without gravity: apply it again
@@ -1209,8 +1248,8 @@ class SimulationApp:
         # Also clear the CPU copies, otherwise toggle_simu() -> clean_damage_buffer() would write the old damage back
         self.damage1[:] = 0.0
         self.damage2[:] = 0.0
-        data_damage = np.stack([np.zeros(self.solver.solid.shape), np.zeros(self.solver.solid.shape)], axis=-1).astype('f4')
-        self.tex_damage.write(np.ascontiguousarray(data_damage).tobytes())
+        self.damage2[self.solver.solid] = self.initial_damage   # the initial solid (restored by the reset) is slightly damaged
+        self.clean_damage_buffer()
 
     def clean_damage_buffer(self):
         data_damage = np.stack([self.damage1, self.damage2], axis=-1).astype('f4')

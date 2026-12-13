@@ -8,6 +8,9 @@ layout(rg32f, binding = 4) uniform image2D img_ext;
 layout(rg8, binding = 5) uniform image2D img_masks;
 layout(rgba32f, binding = 6) uniform image2D img_att;
 
+// Number of bricks removed while they were at least partially damaged (read and cleared by the interface)
+layout(std430, binding = 8) buffer LostBricks { uint lost_count; };
+
 uniform int width; uniform int height; uniform float scalex; uniform float scaley;
 
 void main() {
@@ -36,6 +39,11 @@ void main() {
             || final_pos.x > height || final_pos.y > width) && masks.y > 0.5) {
 
 
+
+            // A brick that disappears with some damage counts (the initial solid starts with a tiny damage)
+            if (damage.y > 0.0) {
+                atomicAdd(lost_count, 1u);
+            }
 
             // Solid and solid not uimp 0
             masks.x = 0;
