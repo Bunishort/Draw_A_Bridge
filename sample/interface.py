@@ -1019,8 +1019,8 @@ class SimulationApp:
             if self.draw_image_button("mode_simu", self.mode_simu):
                 self.toggle_simu()
 
-            # Gravity button
-            if self.mode_simu:
+            # Gravity button, toggle only if level already completed
+            if self.mode_simu and self.score_frozen:
                 if self.draw_image_button("state_gravity", self.state_gravity):
                     self.state_gravity = not self.state_gravity
                     self.toggle_gravity['activate'].value = self.state_gravity
@@ -1039,11 +1039,14 @@ class SimulationApp:
                 self.state_rubber = False
 
             # draw fixed mode button
-            if self.draw_image_button("draw_fixed", self.draw_fixed):
-                self.draw_fixed = not self.draw_fixed
-                if self.mode_simu:
-                    self.toggle_simu()
-                self.state_rubber = False
+            if self.score_frozen:
+                if self.draw_image_button("draw_fixed", self.draw_fixed):
+                    self.draw_fixed = not self.draw_fixed
+                    if self.mode_simu:
+                        self.toggle_simu()
+                    self.state_rubber = False
+            else:
+                self.draw_image_button("draw_fixed", self.draw_fixed)
 
             #  Rubber button
             if self.draw_image_button("state_rubber", self.state_rubber):
