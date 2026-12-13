@@ -1068,11 +1068,7 @@ class SimulationApp:
 
             #  Restore button : back to the state saved when the simulation was started (greyed out before the first run)
             can_restore = self.snapshot is not None
-            if not can_restore:
-                imgui.push_style_var(imgui.STYLE_ALPHA, 0.4)
-            restore_clicked = self.draw_image_button("restore", False)
-            if not can_restore:
-                imgui.pop_style_var()
+            restore_clicked = self.draw_image_button("restore", can_restore)
             if restore_clicked and can_restore:
                 self.restore_snapshot()
 
