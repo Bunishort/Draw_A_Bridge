@@ -388,6 +388,8 @@ class SimulationApp:
         entry_mask = as_level_mask(kwargs.get('level_entry', None))
         exit_mask = as_level_mask(kwargs.get('level_exit', None))
         self.exit_cells = exit_mask   # cells where the character completes the level
+        # Exclusion zones of the level image (transparent zones): the character cannot enter them
+        self.exclusion_cells = as_level_mask(kwargs.get('exclusion_mask', None))
         data_flags = (np.stack([entry_mask, exit_mask], axis=-1) * 255).astype('u1')
         self.tex_flags = self.ctx.texture(self.solver.solid.shape[::-1], 2, data=data_flags.tobytes(), dtype='f1')
         self.tex_flags.filter = (moderngl.NEAREST, moderngl.NEAREST)
@@ -700,13 +702,17 @@ class SimulationApp:
     # ==========================================
     def find_character_start(self):
         """Starting cell: the leftmost cell of level_entry, the topmost one among those on that column.
-        Without level_entry cells, the same rule is applied to the solid cells. None if there is no solid at all."""
-        for mask in (self.level_entry, self.solver.solid):
-            # Transposed matrix: np.argwhere lists the cells column by column (leftmost first),
-            # from top to bottom in each column, so the first one is the right one. Pairs are (column, row).
-            cells = np.argwhere(mask.T)
-            if len(cells) > 0:
-                return (int(cells[0][1]), int(cells[0][0]))  # (row, column)
+        Without level_entry cells, the same rule is applied to the solid cells. None if there is no solid at all.
+        Cells of the exclusion zones are avoided, unless there is no other choice."""
+        for allow_excluded in (False, True):
+            for mask in (self.level_entry, self.solver.solid):
+                if not allow_excluded:
+                    mask = mask & ~self.exclusion_cells
+                # Transposed matrix: np.argwhere lists the cells column by column (leftmost first),
+                # from top to bottom in each column, so the first one is the right one. Pairs are (column, row).
+                cells = np.argwhere(mask.T)
+                if len(cells) > 0:
+                    return (int(cells[0][1]), int(cells[0][0]))  # (row, column)
         return None
 
     def respawn_character(self):
@@ -744,7 +750,8 @@ class SimulationApp:
             if ddi == 0 and ddj == 0:
                 continue
             ni, nj = self.char_i + ddi, self.char_j + ddj
-            if 0 <= ni < self.H and 0 <= nj < self.W and solid[ni, nj] and self.mode_simu:
+            if (0 <= ni < self.H and 0 <= nj < self.W and solid[ni, nj] and self.mode_simu
+                    and not self.exclusion_cells[ni, nj]):   # exclusion zones are forbidden to the character
                 self.char_i, self.char_j = ni, nj
                 self.char_cooldown = self.char_move_period
                 if self.exit_cells[ni, nj]:
@@ -1361,6 +1368,9 @@ LEVEL_PALETTE = (                     # (class, RGB color)
     (LEVEL_FIXED, (255, 0, 0)),       # red    : fixed solid
     (LEVEL_FREE,  (0, 0, 255)),       # blue   : free solid
 )                                     # black (anything else) : empty
+# Exclusion zones: the character cannot walk there. They are painted in the level image (any color) with a
+# transparency higher than this value, transparency being 255 - alpha (0 = opaque, 255 = fully transparent).
+EXCLUSION_MIN_TRANSPARENCY = 10
 LEVEL_COLOR_TOLERANCE = 127           # max RGB distance to a palette color (0 to 441), farther pixels are empty
 
 
@@ -1426,6 +1436,11 @@ def load_level(level_name):
     rgb = pygame.surfarray.array3d(surf)
     labels = classify_level_image(rgb)
 
+    # Transparency of the image (255 everywhere if there is no alpha channel). Same orientation as rgb.
+    alpha = pygame.surfarray.array_alpha(surf)
+    excluded = (255 - alpha.astype(np.int16)) > EXCLUSION_MIN_TRANSPARENCY   # zones forbidden to the character
+    labels[alpha == 0] = LEVEL_EMPTY   # fully transparent pixels carry no level data, whatever their color
+
     # Optional uniform rescaling: the largest dimension of the grid becomes params["sim_size"]
     sim_size = params.get('sim_size')
     if sim_size is not None:
@@ -1435,6 +1450,7 @@ def load_level(level_name):
         scale = sim_size / max(labels.shape)
         new_shape = tuple(max(1, int(round(n * scale))) for n in labels.shape)
         labels = resample_level_labels(labels, new_shape)
+        excluded = _resample_counts(excluded, new_shape) > 0   # "any" rule: a thin exclusion line is kept
 
     level_entry = labels == LEVEL_ENTRY
     level_exit = labels == LEVEL_EXIT
@@ -1454,6 +1470,8 @@ def load_level(level_name):
     # params["character_path"] is None when no image is given (a default sprite is then used).
     char_name = params.get('character_image')
     params['character_path'] = get_resource_path(join('sample','data', char_name)) if char_name else None
+
+    params['exclusion_mask'] = excluded   # boolean matrix, same shape as solid
 
     return params, solid, ux_imp, uy_imp, level_entry, level_exit
 

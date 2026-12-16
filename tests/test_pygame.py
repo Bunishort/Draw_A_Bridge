@@ -19,7 +19,7 @@ import moderngl
 # Drawing mechanics : keep freehand but add two points + chain path, with adjustable tension and up or down. Specific draw mode which can be toggled
 # Spider movement only in simu mode. Start at leftest green, end at rightest green
 # Score is better if path is shortest and wide (ant speed anf efficiency to be measured)
-default_level = "level3.yaml"
+default_level = "level5.yaml"
 default_param_file = "level1.yaml"
 
 #Import libGL
@@ -114,7 +114,8 @@ def main():
                                           character_height=params.get("character_height"),
                                           character_weight=character_weight,
                                           level_entry=level_entry, level_exit=level_exit,
-                                          level_file=params.get("level_path")
+                                          level_file=params.get("level_path"),
+                                          exclusion_mask=params.get("exclusion_mask")
                                           )
     game.run()
 

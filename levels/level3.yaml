@@ -9,7 +9,7 @@ background: YelangheRailwayByHighestBridges.png
 
 # solid count parameters
 par: 7000
-personal_best: 2447
+personal_best: 2881
 
 # ###### Performance / Speed / Size tuning ######
 sim_size: 280 #number of simulation cells in the largest dimension x or y (OPTIONAL)
