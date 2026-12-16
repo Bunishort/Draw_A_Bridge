@@ -148,7 +148,7 @@ in vec2 in_pos;
 uniform sampler2D u_tex_pos_vel;    
 uniform sampler2D u_tex_stress_old; 
 uniform sampler2D u_tex_solid; 
-uniform sampler2D u_tex_flags;      // static level flags: r = level entry, g = level exit
+uniform sampler2D u_tex_flags;      // static level flags: r = level entry, g = level exit, b = exclusion zone
 
 uniform vec2 u_disp_scale; 
 uniform float u_max_stress;
@@ -159,6 +159,7 @@ uniform float point_size;
 
 out float v_stress;
 flat out float v_flag;              // 0 = normal cell, 1 = level entry, 2 = level exit
+flat out float v_excl;              // 1 = the cell is in an exclusion zone
 
 void main() {
     // Mapping [-1, 1] --> [0, 1] to read texture
@@ -167,8 +168,9 @@ void main() {
     float is_solid = texture(u_tex_solid, uv).r;
     float is_solid_not_uimp = texture(u_tex_solid, uv).g; 
 
-    vec2 flags = texture(u_tex_flags, uv).rg;
+    vec3 flags = texture(u_tex_flags, uv).rgb;
     v_flag = (flags.g > 0.5) ? 2.0 : ((flags.r > 0.5) ? 1.0 : 0.0);
+    v_excl = (flags.b > 0.5) ? 1.0 : 0.0;
 
     if (is_solid < 0.5) {
         // empty points are projected outside of screen
@@ -205,7 +207,10 @@ FRAG_SHADER = """
 #version 330
 in float v_stress;
 flat in float v_flag;
+flat in float v_excl;
 out vec4 f_color;
+
+const float EXCLUSION_DARKEN = 0.8;   // color factor of the solid cells inside an exclusion zone (1 = no change)
 
 void main() {
     if (v_flag > 1.5) {
@@ -217,6 +222,8 @@ void main() {
         float s = clamp(v_stress, -1.0, 1.0);
         f_color = vec4(s, 0.5 * (1.0 - s), 1.0 - s, 1.0);
     }
+    // Solid cells of the exclusion zones (where the character cannot walk) are darker
+    f_color.rgb *= mix(1.0, EXCLUSION_DARKEN, v_excl);
 }
 """
 
@@ -378,7 +385,8 @@ class SimulationApp:
         self.vbo_pos = self.ctx.buffer(self.pos_init.tobytes())
         self.vao = self.ctx.vertex_array(self.prog, [(self.vbo_pos, '2f', 'in_pos')])
 
-        # Level entry / exit cells: static flags read by the point shader to color them (dark green / violet).
+        # Level entry / exit / exclusion cells: static flags read by the point shader to color them
+        # (dark green / violet / darker color).
         # The masks given by the level are used as they are: self.level_entry may have been replaced by the
         # solid cells above (when the level has no entry), which must not be displayed as an entry.
         def as_level_mask(mask):
@@ -390,8 +398,8 @@ class SimulationApp:
         self.exit_cells = exit_mask   # cells where the character completes the level
         # Exclusion zones of the level image (transparent zones): the character cannot enter them
         self.exclusion_cells = as_level_mask(kwargs.get('exclusion_mask', None))
-        data_flags = (np.stack([entry_mask, exit_mask], axis=-1) * 255).astype('u1')
-        self.tex_flags = self.ctx.texture(self.solver.solid.shape[::-1], 2, data=data_flags.tobytes(), dtype='f1')
+        data_flags = (np.stack([entry_mask, exit_mask, self.exclusion_cells], axis=-1) * 255).astype('u1')
+        self.tex_flags = self.ctx.texture(self.solver.solid.shape[::-1], 3, data=data_flags.tobytes(), dtype='f1')
         self.tex_flags.filter = (moderngl.NEAREST, moderngl.NEAREST)
 
         # Optional background image, displayed behind the simulation.
@@ -1371,6 +1379,7 @@ LEVEL_PALETTE = (                     # (class, RGB color)
 # Exclusion zones: the character cannot walk there. They are painted in the level image (any color) with a
 # transparency higher than this value, transparency being 255 - alpha (0 = opaque, 255 = fully transparent).
 EXCLUSION_MIN_TRANSPARENCY = 10
+EXCLUSION_MAX_TRANSPARENCY = 250
 LEVEL_COLOR_TOLERANCE = 127           # max RGB distance to a palette color (0 to 441), farther pixels are empty
 
 
@@ -1438,7 +1447,8 @@ def load_level(level_name):
 
     # Transparency of the image (255 everywhere if there is no alpha channel). Same orientation as rgb.
     alpha = pygame.surfarray.array_alpha(surf)
-    excluded = (255 - alpha.astype(np.int16)) > EXCLUSION_MIN_TRANSPARENCY   # zones forbidden to the character
+    excluded = (((255 - alpha.astype(np.int16)) > EXCLUSION_MIN_TRANSPARENCY) &
+                ((255 - alpha.astype(np.int16)) < EXCLUSION_MAX_TRANSPARENCY))   # zones forbidden to the character
     labels[alpha == 0] = LEVEL_EMPTY   # fully transparent pixels carry no level data, whatever their color
 
     # Optional uniform rescaling: the largest dimension of the grid becomes params["sim_size"]

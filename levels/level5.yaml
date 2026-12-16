@@ -7,7 +7,7 @@ image: level5.png
 # Leave this line commented out (or empty) to keep the plain background.
 background: canaletto_westminster.png
 par: 1000
-personal_best: 498
+personal_best: 683
 character_height: 11             # sprite height, in simulation cells (optional, default 6)
 
 
