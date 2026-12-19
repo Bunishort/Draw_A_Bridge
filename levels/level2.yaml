@@ -7,7 +7,7 @@ image: level2.png
 # Leave this line commented out (or empty) to keep the plain background.
 background: DugeOverlookView.png
 par: 3000
-personal_best: 1419
+personal_best: 1601
 character_height: 11             # sprite height, in simulation cells (optional, default 6)
 
 

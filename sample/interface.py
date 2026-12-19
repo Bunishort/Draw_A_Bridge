@@ -1,7 +1,8 @@
 import os
 import re
 import yaml
-from sample.core import conv
+import gc
+from sample.core import conv,ElasticProblem
 import numpy as np
 # import matplotlib.pyplot as plt
 # from scipy.interpolate import griddata, interpn
@@ -466,6 +467,10 @@ class SimulationApp:
         self.scale_y = 2.0 / (self.H * self.solver.lm)
 
         self.running = True
+        # Worlds: has_next_level tells if the world has a level after this one; exit_action is read by the caller
+        # when run() returns: 'next' = the player asked for the next level, None = quit.
+        self.has_next_level = bool(kwargs.get('has_next_level', False))
+        self.exit_action = None
         self.gx_old = 1.0
         self.gy_old = 1.0
 
@@ -534,7 +539,7 @@ class SimulationApp:
         self.state_gravity = True
         self.state_settings = False
         self.state_empty2 = False
-        imgui.create_context()
+        self.imgui_context = imgui.create_context()
         self.impl = PygameRenderer()
 
         def create_ui_texture_file(filename):
@@ -549,7 +554,7 @@ class SimulationApp:
         self.tex_btn_active = {}
         # mode simu / state gravity / draw fixed/ rubber / state_setting
         #option for later : reset pos/velocity, save simulation, load simulation
-        for button_id in ["mode_simu", "state_gravity", "draw", "draw_fixed", "state_rubber", "cursor_size_state", "reset", "state_setting", "restore"]:
+        for button_id in ["mode_simu", "state_gravity", "draw", "draw_fixed", "state_rubber", "cursor_size_state", "reset", "state_setting", "restore", "next"]:
             self.tex_btn_passive[button_id] = create_ui_texture_file(get_resource_path(join('sample', 'data', button_id + '_passive.png')))
             self.tex_btn_active[button_id]  = create_ui_texture_file(get_resource_path(join('sample', 'data', button_id + '_active.png')))
 
@@ -874,8 +879,11 @@ class SimulationApp:
         self.score_frozen = False
 
     def next_level(self):
-        """'Next' button of the end of level panel. Not used yet."""
-        pass
+        """'Next' button of the panel and of the toolbar: stop this level, the caller builds the next one."""
+        if not self.has_next_level:
+            return
+        self.exit_action = 'next'
+        self.running = False
 
     def quit_game(self):
         self.running = False
@@ -906,7 +914,7 @@ class SimulationApp:
         # Buttons at the bottom of the panel
         buttons = (("Retry", self.retry_level, True),
                    ("Keep playing", self.continue_playing, True),
-                   ("Next", self.next_level, False),   # greyed out while not used
+                   ("Next", self.next_level, self.has_next_level),   # greyed out on the last level of the world
                    ("Quit", self.quit_game, True))
         button_w, button_h, gap = 110, 44, 16
         imgui.set_cursor_pos_y(panel_h - button_h - 25)
@@ -1134,6 +1142,12 @@ class SimulationApp:
             if restore_clicked and can_restore:
                 self.restore_snapshot()
 
+            #  Next level button : available once the level is completed and the player chose 'Keep playing'
+            can_next = self.has_next_level and self.score_frozen
+            next_clicked = self.draw_image_button("next", can_next)
+            if next_clicked and can_next:
+                self.next_level()
+
             # #  Parameter button TODO
             # if self.draw_image_button("state_setting", self.state_settings):
             #     self.state_settings = not self.state_settings
@@ -1195,6 +1209,16 @@ class SimulationApp:
             pygame.display.flip()
             clock.tick(60)
             pygame.display.set_caption(f"Mode: {'SIMULATION' if self.mode_simu else 'DRAW'} - FPS: {clock.get_fps():.0f}")
+
+        self.close()
+
+    def close(self):
+        """Release the interface when the level stops, so that another level can be built afterwards."""
+        try:
+            self.impl.shutdown()
+            imgui.destroy_context(self.imgui_context)
+        except Exception as e:
+            print(f"The interface could not be released cleanly. ({e})")
 
     def set_attractor_state(self, active=False, target_x=0, target_y=0, force=0.0):
         """
@@ -1280,7 +1304,6 @@ class SimulationApp:
         res = np.frombuffer(data, dtype='f4').reshape(self.solver.solid.shape[0], self.solver.solid.shape[1], 2)
         self.damage1 = res[:, :, 0].copy()
         self.damage2 = res[:, :, 1].copy()
-
 
 def completion_messages(completion):
     """Lines of the end of level panel, as (text, style) pairs.
@@ -1432,6 +1455,21 @@ def bar_fraction(value, bar_max):
         return None
     return min(max(value / bar_max, 0.0), 1.0)
 
+def load_world(world_name):
+    """Read a world file (worlds/ folder): the default parameter file of the world (the values used when a level
+    does not give them) and the list of its levels, played in this order. File names of the levels are
+    relative to the levels/ folder."""
+    path = get_resource_path(join('levels', world_name))
+    with open(path, "r", encoding="utf-8") as f:
+        world = yaml.safe_load(f) or {}
+    levels = world.get('levels') or []
+    if not levels:
+        raise ValueError("World '{}' has no level: add a 'levels:' list".format(world_name))
+    if not world.get('default_param_file'):
+        raise ValueError("World '{}' has no 'default_param_file'".format(world_name))
+    return {'name': world_name, 'default_param_file': str(world['default_param_file']),
+            'levels': [str(level) for level in levels]}
+
 def load_level(level_name):
     """Read the yaml level file and the associated images
     """
@@ -1501,3 +1539,97 @@ def with_defaults(params, defaults, path=""):
             params[key] = default
             print("Parameter '{}{}' not found in the level file, default value used: {}".format(path, key, default))
     return params
+
+
+# ---PYGAME interface---
+def play_level(level_name, default_paramf, has_next_level):
+    """Build and run one level. Returns what the player asked when the level stopped: 'next' or None (quit)."""
+    params, solid, ux_imp, uy_imp, level_entry, level_exit = load_level(level_name)
+    default_params, default_solid, default_ux_imp, default_uy_imp,\
+        default_entry, default_exit = load_level(default_paramf)
+    params = with_defaults(params, default_params)
+    ###### Grid size: deduced from the level image ######
+    nx, ny = solid.shape
+
+    ###### Performance / Speed / Size tuning ######
+    screen_size = tuple(params["screen_size"])
+    nbstep = int(params["nbstep"])
+
+    ###### Simulation physical parameters ######
+    sim = params["simulation"]
+    damping = sim["damping"]
+    fx = sim["fx"]
+    fy = sim["fy"]
+    f_attract_const = sim["f_attract_const"]
+    max_stress_plot = sim["max_stress_plot"]
+    f_transient_mag = sim["f_transient_mag"]
+    f_transient_freq = sim["f_transient_freq"]
+    character_weight = sim["character_weight"]
+
+    ###### Damage model parameters ####
+    dmg = params["damage"]
+    tau_damage = dmg["tau_damage"]
+    tau_damage_filter = dmg["tau_damage_filter"]
+    damage_stress = dmg["damage_stress"]
+    damage_stress_max = dmg["damage_stress_max"]
+
+    # -----------  vvvvvv   DO NOT CHANGE  vvvvvvv  ---------------
+    ###### Material parameters ######
+    mat = params["material"]
+    E = mat["E"]
+    nu = mat["nu"]
+    vol_mass = mat["vol_mass"]
+    ratio = mat["ratio"]
+    tau = mat["tau"]
+    lm = mat["lm"]
+
+    c_p = np.sqrt(E / ratio * (1 - nu) / (vol_mass * (1 + nu) * (1 - 2 * nu)))  # compression wave speed
+    c_s = np.sqrt(E / ratio / (2 * (1 + nu)) / vol_mass)                        # shear wave speed
+
+    dt = 0.9 * lm / c_p  # cp*dt/lm must stay < 1 for stability
+
+    print('Sound speed * dt / lm ')
+    print("Compression : {:.2f}".format(c_p * dt / lm))
+    print("Shear : {:.2f}".format(c_s * dt / lm))
+
+    elas_lambda = E * nu / (1 + nu) / (1 - 2 * nu)  # Elastic parameter. Do not touch
+    elas_mu = E / 2 / (1 + nu)
+
+    print("Niveau : {} ({} x {} éléments)".format(level_name, nx, ny))
+
+    # The window (and its OpenGL context) is kept from one level to the next unless the size changes
+    surface = pygame.display.get_surface()
+    if surface is None or surface.get_size() != screen_size:
+        pygame.display.set_mode(screen_size, pygame.OPENGL | pygame.DOUBLEBUF)
+    ctx = moderngl.create_context()
+    # Solver init
+    solver = ElasticProblem(solid, elas_lambda, elas_mu, lm, ux_imp, uy_imp,
+                                        is_explicit=True, vol_mass=vol_mass, dt=dt, ratio=ratio, tau=tau,
+                                        damping=damping, gl_context=ctx)
+
+    game = SimulationApp(solver, ctx, screen_size=screen_size, nbstep=nbstep,
+                                          max_stress_plot=max_stress_plot,
+                                          fx_grav=fx, fy_grav=fy, f_attract_const=f_attract_const,
+                                          f_transient_mag=f_transient_mag, f_transient_freq=f_transient_freq,
+                                          tau_damage=tau_damage, tau_damage_filter=tau_damage_filter,
+                                          damage_stress=damage_stress, damage_stress_max=damage_stress_max,
+                                          background_image=params.get("background_path"),
+                                          par=params.get("par"), personal_best=params.get("personal_best"),
+                                          gold=params.get("gold"),
+                                          bar_max=params.get("bar_max"),
+                                          character_image=params.get("character_path"),
+                                          character_height=params.get("character_height"),
+                                          character_weight=character_weight,
+                                          level_entry=level_entry, level_exit=level_exit,
+                                          level_file=params.get("level_path"),
+                                          exclusion_mask=params.get("exclusion_mask"),
+                                          has_next_level=has_next_level
+                                          )
+    game.run()
+    action = game.exit_action
+
+    # Release everything of this level while the OpenGL context is still alive (before another level
+    # or another window is created)
+    del game, solver, ctx
+    gc.collect()
+    return action

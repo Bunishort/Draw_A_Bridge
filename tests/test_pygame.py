@@ -1,6 +1,5 @@
 import sys
 import os
-import yaml
 import ctypes
 from pathlib import Path
 
@@ -19,8 +18,7 @@ import moderngl
 # Drawing mechanics : keep freehand but add two points + chain path, with adjustable tension and up or down. Specific draw mode which can be toggled
 # Spider movement only in simu mode. Start at leftest green, end at rightest green
 # Score is better if path is shortest and wide (ant speed anf efficiency to be measured)
-default_level = "level4.yaml"
-default_param_file = "level1.yaml"
+default_world = "world1.yaml"   # world file of the worlds/ folder: default parameter file + list of levels
 
 #Import libGL
 if sys.platform.startswith('linux'):
@@ -33,92 +31,23 @@ if sys.platform.startswith('linux'):
         except OSError:
             pass
 
-# ---PYGAME interface---
 def main():
-    #TODO simplify by putting everything in a function in interface
-    level_name = sys.argv[1] if len(sys.argv) > 1 else default_level
-    default_paramf = sys.argv[2] if len(sys.argv) > 2 else default_param_file
+    # Usage: python test_pygame.py [world_file] [first_level_number]
+    world_name = sys.argv[1] if len(sys.argv) > 1 else default_world
+    level_index = int(sys.argv[2]) - 1 if len(sys.argv) > 2 else 0
 
     pygame.init()
+    world = sample.interface.load_world(world_name)
+    print("World : {} ({} levels)".format(world_name, len(world['levels'])))
 
-    params, solid, ux_imp, uy_imp, level_entry, level_exit = sample.interface.load_level(level_name)
-    default_params, default_solid, default_ux_imp, default_uy_imp,\
-        default_entry, default_exit = sample.interface.load_level(default_paramf)
-    params = sample.interface.with_defaults(params, default_params)
-    ###### Grid size: deduced from the level image ######
-    nx, ny = solid.shape
-
-    ###### Performance / Speed / Size tuning ######
-    screen_size = tuple(params["screen_size"])
-    nbstep = int(params["nbstep"])
-
-    ###### Simulation physical parameters ######
-    sim = params["simulation"]
-    damping = sim["damping"]
-    fx = sim["fx"]
-    fy = sim["fy"]
-    f_attract_const = sim["f_attract_const"]
-    max_stress_plot = sim["max_stress_plot"]
-    f_transient_mag = sim["f_transient_mag"]
-    f_transient_freq = sim["f_transient_freq"]
-    character_weight = sim["character_weight"]
-
-    ###### Damage model parameters ####
-    dmg = params["damage"]
-    tau_damage = dmg["tau_damage"]
-    tau_damage_filter = dmg["tau_damage_filter"]
-    damage_stress = dmg["damage_stress"]
-    damage_stress_max = dmg["damage_stress_max"]
-
-    # -----------  vvvvvv   DO NOT CHANGE  vvvvvvv  ---------------
-    ###### Material parameters ######
-    mat = params["material"]
-    E = mat["E"]
-    nu = mat["nu"]
-    vol_mass = mat["vol_mass"]
-    ratio = mat["ratio"]
-    tau = mat["tau"]
-    lm = mat["lm"]
-
-    c_p = np.sqrt(E / ratio * (1 - nu) / (vol_mass * (1 + nu) * (1 - 2 * nu)))  # compression wave speed
-    c_s = np.sqrt(E / ratio / (2 * (1 + nu)) / vol_mass)                        # shear wave speed
-
-    dt = 0.9 * lm / c_p  # cp*dt/lm must stay < 1 for stability
-
-    print('Sound speed * dt / lm ')
-    print("Compression : {:.2f}".format(c_p * dt / lm))
-    print("Shear : {:.2f}".format(c_s * dt / lm))
-
-    elas_lambda = E * nu / (1 + nu) / (1 - 2 * nu)  # Elastic parameter. Do not touch
-    elas_mu = E / 2 / (1 + nu)
-
-    print("Niveau : {} ({} x {} éléments)".format(level_name, nx, ny))
-
-    pygame.display.set_mode(screen_size, pygame.OPENGL | pygame.DOUBLEBUF)
-    ctx = moderngl.create_context()
-    # Solver init
-    solver = sample.core.ElasticProblem(solid, elas_lambda, elas_mu, lm, ux_imp, uy_imp,
-                                        is_explicit=True, vol_mass=vol_mass, dt=dt, ratio=ratio, tau=tau,
-                                        damping=damping, gl_context=ctx)
-
-    game = sample.interface.SimulationApp(solver, ctx, screen_size=screen_size, nbstep=nbstep,
-                                          max_stress_plot=max_stress_plot,
-                                          fx_grav=fx, fy_grav=fy, f_attract_const=f_attract_const,
-                                          f_transient_mag=f_transient_mag, f_transient_freq=f_transient_freq,
-                                          tau_damage=tau_damage, tau_damage_filter=tau_damage_filter,
-                                          damage_stress=damage_stress, damage_stress_max=damage_stress_max,
-                                          background_image=params.get("background_path"),
-                                          par=params.get("par"), personal_best=params.get("personal_best"),
-                                          gold=params.get("gold"),
-                                          bar_max=params.get("bar_max"),
-                                          character_image=params.get("character_path"),
-                                          character_height=params.get("character_height"),
-                                          character_weight=character_weight,
-                                          level_entry=level_entry, level_exit=level_exit,
-                                          level_file=params.get("level_path"),
-                                          exclusion_mask=params.get("exclusion_mask")
-                                          )
-    game.run()
+    # The game starts on the chosen level (the first one by default) and goes on while the player asks for the next one
+    while 0 <= level_index < len(world['levels']):
+        has_next_level = level_index + 1 < len(world['levels'])
+        action = sample.interface.play_level(world['levels'][level_index], world['default_param_file'], has_next_level)
+        if action == 'next' and has_next_level:
+            level_index += 1
+        else:
+            break
 
     pygame.quit()
 
