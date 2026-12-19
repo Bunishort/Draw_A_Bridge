@@ -8,7 +8,8 @@ image: level4.png
 background: The_Baling_River_Bridge.png
 # solid count parameters
 par: 5000
-personal_best: 1575
+personal_best: 1760
+gold: 1300
 
 # ###### Performance / Speed / Size tuning ######
 sim_size: 280 #number of simulation cells in the largest dimension x or y (OPTIONAL)

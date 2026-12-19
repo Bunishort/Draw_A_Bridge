@@ -109,6 +109,7 @@ def main():
                                           damage_stress=damage_stress, damage_stress_max=damage_stress_max,
                                           background_image=params.get("background_path"),
                                           par=params.get("par"), personal_best=params.get("personal_best"),
+                                          gold=params.get("gold"),
                                           bar_max=params.get("bar_max"),
                                           character_image=params.get("character_path"),
                                           character_height=params.get("character_height"),

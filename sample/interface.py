@@ -325,6 +325,8 @@ class SimulationApp:
         # Markers: "0" = value when the level was loaded, "Par" = reference value, "PB" = personal best
         self.par = kwargs.get('par', None)
         self.personal_best = kwargs.get('personal_best', None)
+        self.gold = kwargs.get('gold', None)
+
         self.n_free_initial = int(np.count_nonzero(solver.solid_not_uimp))
         self.n_free = self.n_free_initial  # current count, refreshed by update_free_count()
         # Value at the right end of the bar (optional bar_max, otherwise self.par)
@@ -427,7 +429,7 @@ class SimulationApp:
         # Its position (char_i, char_j) is a cell (row, column) of the undeformed grid. In simulation mode
         # it is drawn at the displaced position of that cell.
         self.char_height = kwargs.get('character_height', None) or 6.0  # sprite height, in simulation cells
-        self.char_move_period = 3   # frames between two moves while an arrow key stays pressed
+        self.char_move_period = 1   # frames between two moves while an arrow key stays pressed
         self.character_weight = kwargs.get('character_weight', 0.0) or 0.0  # force on the cell under the character
         self.char_cooldown = 0
         self.char_start = self.find_character_start()
@@ -685,7 +687,7 @@ class SimulationApp:
         draw_list.add_rect(x0, y0, x1, y1, col_white, bar_h / 2, thickness=2.0)
 
         # Vertical markers with their label, for now keep only PB
-        for value, label in ((self.personal_best, "PB"),):
+        for value, label in ((self.personal_best, "PB"),(self.gold, "G")):
             if value is None:
                 continue
             f = bar_fraction(self.bar_max - value, self.bar_max)
@@ -820,7 +822,7 @@ class SimulationApp:
         score = self.current_score()
         previous_pb = self.personal_best
         new_pb = score > 0 and (previous_pb is None or score > previous_pb)
-        self.completion = {'score': score, 'pb': previous_pb, 'new_pb': new_pb}
+        self.completion = {'score': score, 'pb': previous_pb, 'new_pb': new_pb, 'gold': self.gold}
         if new_pb:
             self.personal_best = score       # the PB marker of the score bar moves right away
             if self.level_file:
@@ -1285,7 +1287,12 @@ def completion_messages(completion):
     completion = {'score': int, 'pb': previous personal best or None, 'new_pb': bool}."""
     lines = [("Level completed", 'title')]
     if completion['score'] > 0:
-        lines.append(("Success !", 'success'))
+        if completion['gold'] is None:
+            lines.append(("Success !", 'success'))
+        elif completion['score'] > completion['gold']:
+            lines.append(("Gold !!", 'record'))
+        else:
+            lines.append(("Success !", 'success'))
     else:
         lines.append(("-", 'success'))
     lines.append(("Score : {}".format(completion['score']), 'info'))
