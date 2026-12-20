@@ -11,12 +11,10 @@ from context import sample
 import moderngl
 
 ##TODO list
-# Solid not uimp count. personal best updated in yaml file. Add rubber and destroyed to the count
-# Levels win/lose mechanics : ants must go from left green to right green. THey follow the spider path. Each pixel visited by the spider attracts the ants
-# Next : Ants. Entry/Exit. Gates at entry and exit. Ants displacements from potential from previous ants.
+# Next : Ants. Entry/Exit.  Ants displacements from potential.
 # Spider cross first to exit, leaving a big scent trail
 # Drawing mechanics : keep freehand but add two points + chain path, with adjustable tension and up or down. Specific draw mode which can be toggled
-# Spider movement only in simu mode. Start at leftest green, end at rightest green
+# Spider legs animation
 # Score is better if path is shortest and wide (ant speed anf efficiency to be measured)
 default_world = "world1.yaml"   # world file of the worlds/ folder: default parameter file + list of levels
 
