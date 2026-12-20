@@ -2,7 +2,7 @@
 # Each pixel takes the class of the closest of these colors (so anti-aliasing is harmless):
 #   red (255,0,0) = fixed solid, blue (0,0,255) = free solid,
 #   green (0,255,0) = level entry (fixed), yellow (255,255,0) = level exit (fixed), black = empty
-image: level1.png
+image: Siduhe.png
 
 # Optional background image (path relative to the levels/ folder).
 # It is displayed behind the simulation, stretched over the whole window.

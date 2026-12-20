@@ -1,0 +1,19 @@
+# Level image (path relative to the levels/ folder).
+# Saturated red pixel (255) = fixed solid, saturated blue pixel (255) = free solid
+image: Puente_de_la_Torre.png
+
+# Optional background image (path relative to the levels/ folder).
+# It is displayed behind the simulation, stretched over the whole window.
+# Leave this line commented out (or empty) to keep the plain background.
+background: Puente_de_la_Torre_background.png
+par: 3000
+personal_best: 757
+gold: 1500
+character_height: 11             # sprite height, in simulation cells (optional, default 6)
+
+
+# ###### Performance / Speed / Size tuning ######
+sim_size: 350 #number of simulation cells in the largest dimension x or y (OPTIONAL)
+screen_size: [1400, 600]   # Window size in pixels
+
+

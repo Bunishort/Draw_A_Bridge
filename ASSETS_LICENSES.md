@@ -43,6 +43,15 @@ These assets are NOT covered by the MIT License applying to the source code.
 - **Modifications:** Crop and resize.
 - **License of this derivative:** CC BY-SA 4.0
 
+### Puente_de_la_Torre.png
+- **Original author:** Diego Delso, via Wikimedia Commons
+- **Original work:** Puente_de_la_Torre,_Londres,_Inglaterra,_2022-11-26,_DD_150-152_HDR.jpg
+- **Source:** https://commons.wikimedia.org/wiki/File:Puente_de_la_Torre,_Londres,_Inglaterra,_2022-11-26,_DD_150-152_HDR.jpg
+- **Original license:** [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.en)
+- **Modifications:** Crop and resize.
+- **License of this derivative:** CC BY-SA 4.0
+
+
 ## Public Domain Images
 
 ### canaletto_westminster.png
