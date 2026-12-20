@@ -1,6 +1,6 @@
 # Level image (path relative to the levels/ folder).
 # Saturated red pixel (255) = fixed solid, saturated blue pixel (255) = free solid
-image: level4.png
+image: Baling.png
 
 # Optional background image (path relative to the levels/ folder).
 # It is displayed behind the simulation, stretched over the whole window.

@@ -1,13 +1,13 @@
 # Level image (path relative to the levels/ folder).
 # Saturated red pixel (255) = fixed solid, saturated blue pixel (255) = free solid
-image: level2.png
+image: Duge.png
 
 # Optional background image (path relative to the levels/ folder).
 # It is displayed behind the simulation, stretched over the whole window.
 # Leave this line commented out (or empty) to keep the plain background.
 background: DugeOverlookView.png
 par: 3000
-personal_best: 1601
+personal_best: 1943
 character_height: 11             # sprite height, in simulation cells (optional, default 6)
 
 

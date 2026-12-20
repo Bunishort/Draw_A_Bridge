@@ -2,7 +2,9 @@
 # - default_param_file : level file whose values are used for every parameter a level does not give.
 # - levels             : played in this order, the game starts on the first one.
 # All the file names are relative to the levels/ folder.
-default_param_file: level1.yaml
+default_param_file: Siduhe.yaml
 levels:
-  - level1.yaml
-  - level2.yaml
+  - Westminster.yaml
+  - Duge.yaml
+  - Baling.yaml
+  - Siduhe.yaml

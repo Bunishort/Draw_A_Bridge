@@ -1,15 +1,15 @@
 # Level image (path relative to the levels/ folder).
 # Saturated red pixel (255) = fixed solid, saturated blue pixel (255) = free solid
-image: level3.png
+image: Westminster.png
 
 # Optional background image (path relative to the levels/ folder).
 # It is displayed behind the simulation, stretched over the whole window.
 # Leave this line commented out (or empty) to keep the plain background.
-background: YelangheRailwayByHighestBridges.png
+background: canaletto_westminster.png
+par: 1000
+personal_best: 683
+character_height: 11             # sprite height, in simulation cells (optional, default 6)
 
-# solid count parameters
-par: 7000
-personal_best: 2881
 
 # ###### Performance / Speed / Size tuning ######
 sim_size: 280 #number of simulation cells in the largest dimension x or y (OPTIONAL)
@@ -27,6 +27,9 @@ simulation:
   fy: 0.0                   # If you want gravity in the lateral direction for some reason
   f_attract_const: 1.0e-2   # Attraction force magnitude when clicking during simulation
   max_stress_plot: 1        # Color scale normalization factor. Higher value for more uniform blue
+  f_transient_mag: 2.0e-5     # Transient force amplitude
+  f_transient_freq: 0.5     # Transient force frequency
+  character_weight: 5000.0e-5   # gravity force on character
 
 # ###### Damage model parameters ######
 damage:
