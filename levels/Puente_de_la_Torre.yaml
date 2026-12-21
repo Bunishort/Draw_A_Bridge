@@ -6,9 +6,9 @@ image: Puente_de_la_Torre.png
 # It is displayed behind the simulation, stretched over the whole window.
 # Leave this line commented out (or empty) to keep the plain background.
 background: Puente_de_la_Torre_background.png
-par: 3000
-personal_best: 757
-gold: 1500
+par: 3500
+personal_best: 1257
+gold: 700
 character_height: 11             # sprite height, in simulation cells (optional, default 6)
 
 
